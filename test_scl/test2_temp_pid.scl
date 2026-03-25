@@ -1,0 +1,200 @@
+// =============================================================================
+// 테스트 2: 온도 PID 제어 (반도체 / 화학 플랜트 온도 조절)
+// 실무 특성: FUNCTION (반환타입), REAL 연산, AT 어드레스, 물리 주소 매핑
+// =============================================================================
+
+FUNCTION "FC_PIDCalc" : REAL
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    rSetpoint   : REAL;     // 설정값 [°C]
+    rProcessVal : REAL;     // 현재값 [°C]
+    rKp         : REAL;     // 비례 게인
+    rKi         : REAL;     // 적분 게인
+    rKd         : REAL;     // 미분 게인
+    rDt         : REAL;     // 샘플링 주기 [초]
+    rOutMin     : REAL;     // 출력 하한 [%]
+    rOutMax     : REAL;     // 출력 상한 [%]
+END_VAR
+
+VAR_IN_OUT
+    rIntegral   : REAL;     // 적분 누적값 (호출간 유지)
+    rPrevError  : REAL;     // 이전 편차 (미분용)
+END_VAR
+
+VAR_TEMP
+    rError      : REAL;
+    rP, rI, rD  : REAL;
+    rOutput     : REAL;
+END_VAR
+
+BEGIN
+
+// === PID 연산 ===
+rError := rSetpoint - rProcessVal;
+
+// P (비례)
+rP := rKp * rError;
+
+// I (적분) — Anti-Windup 포함
+rIntegral := rIntegral + (rError * rDt);
+IF rIntegral > rOutMax THEN
+    rIntegral := rOutMax;
+ELSIF rIntegral < rOutMin THEN
+    rIntegral := rOutMin;
+END_IF;
+rI := rKi * rIntegral;
+
+// D (미분)
+IF rDt > 0.0 THEN
+    rD := rKd * ((rError - rPrevError) / rDt);
+ELSE
+    rD := 0.0;
+END_IF;
+
+rPrevError := rError;
+
+// === 출력 클램핑 ===
+rOutput := rP + rI + rD;
+IF rOutput > rOutMax THEN
+    rOutput := rOutMax;
+ELSIF rOutput < rOutMin THEN
+    rOutput := rOutMin;
+END_IF;
+
+FC_PIDCalc := rOutput;   // 반환
+
+END_FUNCTION
+
+
+// =============================================================================
+// 온도 제어 메인 FB — 4채널 독립 PID 제어
+// =============================================================================
+
+TYPE "UDT_TempChannel"
+STRUCT
+    rSetpoint       : REAL;        // 설정 온도 [°C]
+    rActual         : REAL;        // 현재 온도 [°C]
+    rOutput         : REAL;        // 출력값 [%]
+    rKp             : REAL;        // P 게인
+    rKi             : REAL;        // I 게인
+    rKd             : REAL;        // D 게인
+    rIntegral       : REAL;        // 적분 누적
+    rPrevError      : REAL;        // 이전 편차
+    bEnable         : BOOL;        // 채널 활성화
+    bAlarmHigh      : BOOL;        // 고온 알람
+    bAlarmLow       : BOOL;        // 저온 알람
+    sTagName        : STRING[16];  // 태그명
+END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "FB_TempController"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    bGlobalEnable   : BOOL;
+    rScanTime       : REAL := 0.1;    // 100ms = 0.1초
+END_VAR
+
+VAR_OUTPUT
+    bAnyAlarm       : BOOL;
+    iAlarmCount     : INT;
+    rAvgTemp        : REAL;
+END_VAR
+
+VAR
+    aChannel        : ARRAY[1..4] OF UDT_TempChannel;
+    // 아날로그 입력 (Siemens AI 모듈 주소)
+    wAI_Ch1 AT %IW100 : WORD;     // 채널1 AI
+    wAI_Ch2 AT %IW102 : WORD;     // 채널2 AI
+    wAI_Ch3 AT %IW104 : WORD;     // 채널3 AI
+    wAI_Ch4 AT %IW106 : WORD;     // 채널4 AI
+    // 아날로그 출력
+    wAO_Ch1 AT %QW100 : WORD;     // 채널1 AO
+    wAO_Ch2 AT %QW102 : WORD;     // 채널2 AO
+    wAO_Ch3 AT %QW104 : WORD;     // 채널3 AO
+    wAO_Ch4 AT %QW106 : WORD;     // 채널4 AO
+    // 알람 한계
+    rAlarmHighLimit  : REAL := 200.0;  // 고온 알람 한계 [°C]
+    rAlarmLowLimit   : REAL := -10.0;  // 저온 알람 한계 [°C]
+    rAlarmDeadband   : REAL := 2.0;    // 알람 데드밴드 [°C]
+END_VAR
+
+VAR_TEMP
+    i               : INT;
+    rTempSum        : REAL;
+    iActiveCount    : INT;
+    rPidResult      : REAL;
+END_VAR
+
+BEGIN
+
+// === 스케일 변환 — 원시값(0~27648) → 온도(0~300°C) ===
+#REGION ScaleInputs
+aChannel[1].rActual := INT_TO_REAL(WORD_TO_INT(wAI_Ch1)) * 300.0 / 27648.0;
+aChannel[2].rActual := INT_TO_REAL(WORD_TO_INT(wAI_Ch2)) * 300.0 / 27648.0;
+aChannel[3].rActual := INT_TO_REAL(WORD_TO_INT(wAI_Ch3)) * 300.0 / 27648.0;
+aChannel[4].rActual := INT_TO_REAL(WORD_TO_INT(wAI_Ch4)) * 300.0 / 27648.0;
+#END_REGION
+
+// === 4채널 PID 루프 ===
+rTempSum     := 0.0;
+iActiveCount := 0;
+iAlarmCount  := 0;
+
+FOR i := 1 TO 4 DO
+    IF aChannel[i].bEnable AND bGlobalEnable THEN
+        // PID 연산 호출
+        rPidResult := "FC_PIDCalc"(
+            rSetpoint   := aChannel[i].rSetpoint,
+            rProcessVal := aChannel[i].rActual,
+            rKp         := aChannel[i].rKp,
+            rKi         := aChannel[i].rKi,
+            rKd         := aChannel[i].rKd,
+            rDt         := rScanTime,
+            rOutMin     := 0.0,
+            rOutMax     := 100.0,
+            rIntegral   := aChannel[i].rIntegral,
+            rPrevError  := aChannel[i].rPrevError
+        );
+        aChannel[i].rOutput := rPidResult;
+        
+        // 알람 처리
+        IF aChannel[i].rActual > rAlarmHighLimit THEN
+            aChannel[i].bAlarmHigh := TRUE;
+            iAlarmCount := iAlarmCount + 1;
+        ELSIF aChannel[i].rActual < (rAlarmHighLimit - rAlarmDeadband) THEN
+            aChannel[i].bAlarmHigh := FALSE;
+        END_IF;
+        
+        IF aChannel[i].rActual < rAlarmLowLimit THEN
+            aChannel[i].bAlarmLow := TRUE;
+            iAlarmCount := iAlarmCount + 1;
+        ELSIF aChannel[i].rActual > (rAlarmLowLimit + rAlarmDeadband) THEN
+            aChannel[i].bAlarmLow := FALSE;
+        END_IF;
+        
+        // 통계
+        rTempSum     := rTempSum + aChannel[i].rActual;
+        iActiveCount := iActiveCount + 1;
+    ELSE
+        aChannel[i].rOutput := 0.0;
+    END_IF;
+END_FOR;
+
+// === 출력 스케일 변환 — 출력%(0~100) → 원시값(0~27648) ===
+wAO_Ch1 := INT_TO_WORD(REAL_TO_INT(aChannel[1].rOutput * 27648.0 / 100.0));
+wAO_Ch2 := INT_TO_WORD(REAL_TO_INT(aChannel[2].rOutput * 27648.0 / 100.0));
+wAO_Ch3 := INT_TO_WORD(REAL_TO_INT(aChannel[3].rOutput * 27648.0 / 100.0));
+wAO_Ch4 := INT_TO_WORD(REAL_TO_INT(aChannel[4].rOutput * 27648.0 / 100.0));
+
+// === 평균 온도 ===
+IF iActiveCount > 0 THEN
+    rAvgTemp := rTempSum / INT_TO_REAL(iActiveCount);
+ELSE
+    rAvgTemp := 0.0;
+END_IF;
+
+bAnyAlarm := (iAlarmCount > 0);
+
+END_FUNCTION_BLOCK

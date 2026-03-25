@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+*.egg
+.eggs/
+dist/
+build/
+*.whl
+.venv/
+env/
+
+# Backend temp/output
+backend/api_response.txt
+backend/test_output.txt
+
+# Test data (large cloned repos)
+collected_plc_codes/
+
+# Codesys test outputs (reproducible)
+codesys_test/
+
+# Analysis reports (reproducible)
+plc_analysis_report.json
+
+# XSD fail test artifacts
+validate_fail_*.xml
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+frontend/.vscode/
+*.log
+npm-debug.log*
+
+# Backup files
+*.bak
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+Thumbs.db

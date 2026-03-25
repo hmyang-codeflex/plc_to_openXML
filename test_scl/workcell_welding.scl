@@ -1,0 +1,1295 @@
+// =============================================================================
+//  자동차 차체(BIW) 스팟 용접 워크셀 — 실제 현장 수준 PLC 프로그램
+//  
+//  구성:
+//    - 2대 로봇 (R1: 용접, R2: 핸들링)
+//    - 4개 클램프 유닛 (유압)
+//    - 2개 턴테이블 (파트 교환)
+//    - 안전 시스템 (라이트커튼, 도어 인터록, 비상정지)
+//    - 용접 타이머/카운터, 품질 검사
+//    - HMI 인터페이스, 생산 관리
+//
+//  제어 흐름:
+//    턴테이블 회전 → 파트 감지 → 클램프 → 로봇 진입허가 →
+//    R1 용접 → R2 이재 → 클램프 해제 → 턴테이블 회전 (반복)
+// =============================================================================
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 타입 정의
+// ─────────────────────────────────────────────────────────────────────────────
+
+TYPE "E_CellMode"
+    (MODE_OFF      := 0,
+     MODE_MANUAL   := 1,
+     MODE_AUTO     := 2,
+     MODE_SEMI     := 3,
+     MODE_DRY_RUN  := 4,
+     MODE_MAINT    := 5);
+END_TYPE
+
+TYPE "E_CellState"
+    (ST_IDLE         := 0,
+     ST_INIT         := 10,
+     ST_HOME_CHECK   := 20,
+     ST_READY        := 30,
+     ST_TURNTABLE    := 40,
+     ST_PART_CHECK   := 50,
+     ST_CLAMP        := 60,
+     ST_CLAMP_VERIFY := 65,
+     ST_ROBOT_ENTER  := 70,
+     ST_WELDING      := 80,
+     ST_WELD_CHECK   := 85,
+     ST_ROBOT_EXIT   := 90,
+     ST_UNCLAMP      := 100,
+     ST_PART_OUT     := 110,
+     ST_CYCLE_END    := 120,
+     ST_FAULT        := 900,
+     ST_ESTOP        := 999);
+END_TYPE
+
+TYPE "E_RobotState"
+    (ROB_IDLE       := 0,
+     ROB_HOME       := 1,
+     ROB_MOVING     := 2,
+     ROB_AT_WORK    := 3,
+     ROB_WELDING    := 4,
+     ROB_COMPLETE   := 5,
+     ROB_FAULT      := 9);
+END_TYPE
+
+TYPE "E_ClampState"
+    (CL_OPEN        := 0,
+     CL_CLOSING     := 1,
+     CL_CLOSED      := 2,
+     CL_OPENING     := 3,
+     CL_FAULT       := 9);
+END_TYPE
+
+TYPE "UDT_RobotInterface"
+STRUCT
+    // PLC → 로봇 (출력)
+    bStartCmd       : BOOL;     // 작업 시작 명령
+    bAbortCmd       : BOOL;     // 작업 중단
+    bHomeCmd        : BOOL;     // 원점 복귀 명령
+    bEntryPermit    : BOOL;     // 셀 진입 허가
+    iProgramNo      : INT;      // 작업 프로그램 번호
+    rSpeedOverride  : REAL;     // 속도 오버라이드 [%]
+    
+    // 로봇 → PLC (입력)
+    bReady          : BOOL;     // 준비 완료
+    bBusy           : BOOL;     // 작업 중
+    bComplete       : BOOL;     // 작업 완료
+    bAtHome         : BOOL;     // 원점 위치
+    bInCell         : BOOL;     // 셀 내부 존재
+    bFault          : BOOL;     // 이상 발생
+    bServoOn        : BOOL;     // 서보 전원 ON
+    iCurrentProg    : INT;      // 현재 실행 프로그램
+    iWeldCount      : INT;      // 완료 용접점 수
+    rCycleTime      : REAL;     // 로봇 사이클 타임 [초]
+    sFaultMsg       : STRING[64]; // 이상 메시지
+    
+    // 상태
+    eState          : INT;      // E_RobotState
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_ClampUnit"
+STRUCT
+    // 센서 입력
+    bSensorOpen     : BOOL;     // 열림 감지 센서
+    bSensorClosed   : BOOL;     // 닫힘 감지 센서
+    bPressureOK     : BOOL;     // 유압 압력 정상
+    
+    // 제어 출력
+    bSolClose       : BOOL;     // 닫힘 솔레노이드
+    bSolOpen        : BOOL;     // 열림 솔레노이드
+    
+    // 상태
+    eState          : INT;      // E_ClampState
+    bFault          : BOOL;
+    sFaultCode      : STRING[16];
+    
+    // 타이밍
+    tCloseTime      : REAL;     // 최근 닫힘 소요시간 [ms]
+    tOpenTime       : REAL;     // 최근 열림 소요시간 [ms]
+    iCycleCount     : DINT;     // 동작 횟수
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_TurntableData"
+STRUCT
+    // 센서
+    bAtPos_A        : BOOL;     // A위치 확인
+    bAtPos_B        : BOOL;     // B위치 확인
+    bPartPresent_A  : BOOL;     // A측 파트 존재
+    bPartPresent_B  : BOOL;     // B측 파트 존재
+    bMotorFault     : BOOL;     // 모터 이상
+    bRotating       : BOOL;     // 회전 중
+    
+    // 제어
+    bRotateCmd      : BOOL;     // 회전 명령
+    bServoEnable    : BOOL;     // 서보 활성화
+    iPosition       : INT;      // 현재 위치 (0=A, 1=B)
+    
+    // 통계
+    iRotateCount    : DINT;
+    rLastRotTime    : REAL;     // 최근 회전 시간 [초]
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_SafetySystem"
+STRUCT
+    // 안전 입력 (모두 NC 접점 — TRUE = 정상)
+    bEstop_Panel    : BOOL;     // 패널 비상정지
+    bEstop_Robot1   : BOOL;     // R1 비상정지
+    bEstop_Robot2   : BOOL;     // R2 비상정지
+    bEstop_Field    : BOOL;     // 필드 비상정지
+    bDoor_Front     : BOOL;     // 전면 도어 닫힘
+    bDoor_Rear      : BOOL;     // 후면 도어 닫힘
+    bLightCurtain   : BOOL;     // 라이트커튼 정상
+    bSafetyRelay    : BOOL;     // 안전 릴레이 피드백
+    bHydPressure    : BOOL;     // 유압 압력 정상
+    bAirPressure    : BOOL;     // 공압 정상
+    
+    // 안전 출력
+    bSafetyOK       : BOOL;     // 종합 안전 상태
+    bEstopActive    : BOOL;     // 비상정지 활성
+    bDoorLock       : BOOL;     // 도어 잠금 솔레노이드
+    
+    // 뮤팅 (수동 모드)
+    bMuteActive     : BOOL;     // 뮤팅 활성
+    bMuteKeySwitch  : BOOL;     // 뮤팅 키스위치
+    bEnableSwitch   : BOOL;     // 이네이블 스위치 (3단)
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_WeldData"
+STRUCT
+    iWeldID         : INT;      // 용접점 번호
+    rCurrent        : REAL;     // 용접 전류 [A]
+    rVoltage        : REAL;     // 전압 [V]
+    rForce          : REAL;     // 가압력 [kN]
+    rTime           : REAL;     // 통전 시간 [ms]
+    bResult         : BOOL;     // 합격 여부
+    sResult         : STRING[8]; // OK / NG / SKIP
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_ProductionData"
+STRUCT
+    diTotalParts    : DINT;     // 총 생산 수
+    diGoodParts     : DINT;     // 양품 수
+    diNGParts       : DINT;     // 불량 수
+    diShiftCount    : DINT;     // 근무 교대 생산 수
+    rCycleTime      : REAL;     // 평균 사이클 타임 [초]
+    rCycleTimeCur   : REAL;     // 현재 사이클 타임 [초]
+    rCycleTimeMin   : REAL;     // 최소 사이클 타임
+    rCycleTimeMax   : REAL;     // 최대 사이클 타임
+    rAvailability   : REAL;     // 가동률 [%]
+    rPerformance    : REAL;     // 성능 [%]
+    rQuality        : REAL;     // 품질률 [%]
+    rOEE            : REAL;     // OEE [%]
+    diDowntime      : DINT;     // 비가동 시간 [초]
+    diRuntime       : DINT;     // 가동 시간 [초]
+    sPartID         : STRING[20]; // 현재 파트 ID
+    sModelCode      : STRING[16]; // 차종 코드
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_AlarmEntry"
+STRUCT
+    iCode           : INT;      // 알람 코드
+    sMessage        : STRING[64]; // 알람 메시지
+    bActive         : BOOL;     // 현재 활성
+    bAcknowledged   : BOOL;     // 확인됨
+    dtOccurred      : DINT;     // 발생 타임스탬프
+    iCount          : INT;      // 발생 횟수
+END_STRUCT;
+END_TYPE
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 보조 펑션 — 클램프 시퀀스 제어
+// ─────────────────────────────────────────────────────────────────────────────
+
+FUNCTION_BLOCK "FB_ClampControl"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    bCmdClose       : BOOL;
+    bCmdOpen        : BOOL;
+    bReset          : BOOL;
+END_VAR
+
+VAR_OUTPUT
+    stClamp         : UDT_ClampUnit;
+END_VAR
+
+VAR
+    tCloseTimeout   : TON;
+    tOpenTimeout    : TON;
+    tMeasure        : TON;      // 동작 시간 측정
+    rTimerValue     : REAL;
+    bCloseReq       : BOOL;
+    bOpenReq        : BOOL;
+END_VAR
+
+VAR CONSTANT
+    C_CLOSE_TIMEOUT : TIME := T#3s;
+    C_OPEN_TIMEOUT  : TIME := T#2s;
+END_VAR
+
+BEGIN
+
+// 리셋 처리
+IF bReset AND stClamp.bFault THEN
+    stClamp.bFault := FALSE;
+    stClamp.eState := 0;    // CL_OPEN
+    stClamp.sFaultCode := '';
+END_IF;
+
+// 이상 상태에서는 솔레노이드 OFF
+IF stClamp.bFault THEN
+    stClamp.bSolClose := FALSE;
+    stClamp.bSolOpen  := FALSE;
+    RETURN;
+END_IF;
+
+// 닫힘 명령
+IF bCmdClose AND NOT bCmdOpen AND stClamp.eState = 0 THEN
+    bCloseReq := TRUE;
+    bOpenReq  := FALSE;
+    stClamp.eState := 1;     // CL_CLOSING
+    stClamp.bSolClose := TRUE;
+    stClamp.bSolOpen  := FALSE;
+END_IF;
+
+// 열림 명령
+IF bCmdOpen AND NOT bCmdClose AND stClamp.eState = 2 THEN
+    bOpenReq  := TRUE;
+    bCloseReq := FALSE;
+    stClamp.eState := 3;     // CL_OPENING
+    stClamp.bSolClose := FALSE;
+    stClamp.bSolOpen  := TRUE;
+END_IF;
+
+// 닫힘 확인
+IF bCloseReq THEN
+    tCloseTimeout(IN := TRUE, PT := C_CLOSE_TIMEOUT);
+    
+    IF stClamp.bSensorClosed AND stClamp.bPressureOK THEN
+        stClamp.eState := 2;     // CL_CLOSED
+        stClamp.iCycleCount := stClamp.iCycleCount + 1;
+        bCloseReq := FALSE;
+        tCloseTimeout(IN := FALSE);
+    ELSIF tCloseTimeout.Q THEN
+        stClamp.eState := 9;     // CL_FAULT
+        stClamp.bFault := TRUE;
+        stClamp.sFaultCode := 'CLOSE_TIMEOUT';
+        stClamp.bSolClose := FALSE;
+        bCloseReq := FALSE;
+        tCloseTimeout(IN := FALSE);
+    END_IF;
+END_IF;
+
+// 열림 확인
+IF bOpenReq THEN
+    tOpenTimeout(IN := TRUE, PT := C_OPEN_TIMEOUT);
+    
+    IF stClamp.bSensorOpen THEN
+        stClamp.eState := 0;     // CL_OPEN
+        bOpenReq := FALSE;
+        tOpenTimeout(IN := FALSE);
+    ELSIF tOpenTimeout.Q THEN
+        stClamp.eState := 9;     // CL_FAULT
+        stClamp.bFault := TRUE;
+        stClamp.sFaultCode := 'OPEN_TIMEOUT';
+        stClamp.bSolOpen := FALSE;
+        bOpenReq := FALSE;
+        tOpenTimeout(IN := FALSE);
+    END_IF;
+END_IF;
+
+END_FUNCTION_BLOCK
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 보조 펑션 — 안전 감시
+// ─────────────────────────────────────────────────────────────────────────────
+
+FUNCTION "FC_SafetyCheck" : BOOL
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    stSafety        : UDT_SafetySystem;
+    iMode           : INT;      // E_CellMode
+END_VAR
+
+VAR_TEMP
+    bAllOK          : BOOL;
+    bEstopOK        : BOOL;
+    bDoorOK         : BOOL;
+    bBarrierOK      : BOOL;
+    bPressureOK     : BOOL;
+END_VAR
+
+BEGIN
+
+// 비상정지 체인
+bEstopOK := stSafety.bEstop_Panel 
+        AND stSafety.bEstop_Robot1 
+        AND stSafety.bEstop_Robot2 
+        AND stSafety.bEstop_Field;
+
+// 도어 인터록
+bDoorOK := stSafety.bDoor_Front AND stSafety.bDoor_Rear;
+
+// 라이트커튼 (수동 모드에서 뮤팅 가능)
+IF iMode = 1 AND stSafety.bMuteKeySwitch THEN   // MODE_MANUAL
+    bBarrierOK := TRUE;     // 뮤팅 우회
+ELSE
+    bBarrierOK := stSafety.bLightCurtain;
+END_IF;
+
+// 유틸리티 압력
+bPressureOK := stSafety.bHydPressure AND stSafety.bAirPressure;
+
+// 종합 안전 판정
+bAllOK := bEstopOK AND bDoorOK AND bBarrierOK AND bPressureOK
+          AND stSafety.bSafetyRelay;
+
+FC_SafetyCheck := bAllOK;
+
+END_FUNCTION
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 보조 펑션 — 용접 품질 판정
+// ─────────────────────────────────────────────────────────────────────────────
+
+FUNCTION "FC_WeldQualityCheck" : BOOL
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    stWeld          : UDT_WeldData;
+    rCurrentMin     : REAL;     // 전류 하한
+    rCurrentMax     : REAL;     // 전류 상한
+    rForceMin       : REAL;     // 가압력 하한
+    rForceMax       : REAL;     // 가압력 상한
+    rTimeMin        : REAL;     // 통전시간 하한 [ms]
+    rTimeMax        : REAL;     // 통전시간 상한 [ms]
+END_VAR
+
+VAR_TEMP
+    bCurrentOK      : BOOL;
+    bForceOK        : BOOL;
+    bTimeOK         : BOOL;
+END_VAR
+
+BEGIN
+
+bCurrentOK := (stWeld.rCurrent >= rCurrentMin) AND (stWeld.rCurrent <= rCurrentMax);
+bForceOK   := (stWeld.rForce >= rForceMin)     AND (stWeld.rForce <= rForceMax);
+bTimeOK    := (stWeld.rTime >= rTimeMin)        AND (stWeld.rTime <= rTimeMax);
+
+FC_WeldQualityCheck := bCurrentOK AND bForceOK AND bTimeOK;
+
+END_FUNCTION
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 보조 펑션 — OEE 계산
+// ─────────────────────────────────────────────────────────────────────────────
+
+FUNCTION "FC_CalcOEE" : REAL
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_IN_OUT
+    stProd          : UDT_ProductionData;
+END_VAR
+
+VAR_INPUT
+    rIdealCycleTime : REAL;     // 이상 사이클 타임 [초]
+    diPlannedTime   : DINT;     // 계획 가동 시간 [초]
+END_VAR
+
+VAR_TEMP
+    rA              : REAL;     // Availability
+    rP              : REAL;     // Performance
+    rQ              : REAL;     // Quality
+    rTotalTime      : REAL;
+END_VAR
+
+BEGIN
+
+rTotalTime := DINT_TO_REAL(stProd.diRuntime + stProd.diDowntime);
+
+// 가동률 = 가동시간 / 계획시간
+IF diPlannedTime > 0 THEN
+    rA := DINT_TO_REAL(stProd.diRuntime) / DINT_TO_REAL(diPlannedTime) * 100.0;
+ELSE
+    rA := 0.0;
+END_IF;
+
+// 성능 = (이상CT × 생산수) / 가동시간
+IF stProd.diRuntime > 0 THEN
+    rP := (rIdealCycleTime * DINT_TO_REAL(stProd.diTotalParts))
+          / DINT_TO_REAL(stProd.diRuntime) * 100.0;
+ELSE
+    rP := 0.0;
+END_IF;
+
+// 품질률 = 양품 / 전체
+IF stProd.diTotalParts > 0 THEN
+    rQ := DINT_TO_REAL(stProd.diGoodParts) / DINT_TO_REAL(stProd.diTotalParts) * 100.0;
+ELSE
+    rQ := 0.0;
+END_IF;
+
+// 클램핑
+IF rA > 100.0 THEN rA := 100.0; END_IF;
+IF rP > 100.0 THEN rP := 100.0; END_IF;
+IF rQ > 100.0 THEN rQ := 100.0; END_IF;
+
+stProd.rAvailability := rA;
+stProd.rPerformance  := rP;
+stProd.rQuality      := rQ;
+stProd.rOEE          := rA * rP * rQ / 10000.0;
+
+FC_CalcOEE := stProd.rOEE;
+
+END_FUNCTION
+
+// =============================================================================
+// 메인 워크셀 제어 프로그램
+// =============================================================================
+
+FUNCTION_BLOCK "FB_WeldCell_Main"
+{ S7_Optimized_Access := 'TRUE' }
+
+// ─────────────────────────────────────────────────────────────────
+// 외부 입력
+// ─────────────────────────────────────────────────────────────────
+VAR_INPUT
+    // 운전 모드 / HMI
+    iMode               : INT;          // E_CellMode
+    bCycleStart         : BOOL;         // 사이클 시작
+    bCycleStop          : BOOL;         // 사이클 정지
+    bReset              : BOOL;         // 이상 리셋
+    bHomeRequest        : BOOL;         // 원점 복귀 요청
+    bShiftReset         : BOOL;         // 교대 리셋
+    iProgramSelect      : INT;          // 프로그램 선택 (차종)
+    rSpeedOverride      : REAL := 100.0; // 속도 오버라이드 [%]
+    
+    // 로봇 인터페이스 입력 (로봇 → PLC)
+    bR1_Ready           : BOOL;
+    bR1_Busy            : BOOL;
+    bR1_Complete        : BOOL;
+    bR1_AtHome          : BOOL;
+    bR1_InCell          : BOOL;
+    bR1_Fault           : BOOL;
+    bR1_ServoOn         : BOOL;
+    iR1_WeldCount       : INT;
+    rR1_CycleTime       : REAL;
+    
+    bR2_Ready           : BOOL;
+    bR2_Busy            : BOOL;
+    bR2_Complete        : BOOL;
+    bR2_AtHome          : BOOL;
+    bR2_InCell          : BOOL;
+    bR2_Fault           : BOOL;
+    bR2_ServoOn         : BOOL;
+    
+    // 안전 시스템 입력
+    bEstop_Panel        : BOOL;
+    bEstop_Robot1       : BOOL;
+    bEstop_Robot2       : BOOL;
+    bEstop_Field        : BOOL;
+    bDoor_Front         : BOOL;
+    bDoor_Rear          : BOOL;
+    bLightCurtain       : BOOL;
+    bSafetyRelay        : BOOL;
+    bHydPressure        : BOOL;
+    bAirPressure        : BOOL;
+    bMuteKeySwitch      : BOOL;
+    bEnableSwitch       : BOOL;
+    
+    // 턴테이블 센서
+    bTT_AtPosA          : BOOL;
+    bTT_AtPosB          : BOOL;
+    bTT_PartA           : BOOL;
+    bTT_PartB           : BOOL;
+    bTT_MotorFault      : BOOL;
+    
+    // 클램프 센서 (4유닛)
+    aCL_SensorOpen      : ARRAY[1..4] OF BOOL;
+    aCL_SensorClosed    : ARRAY[1..4] OF BOOL;
+    aCL_PressureOK      : ARRAY[1..4] OF BOOL;
+    
+    // 용접 데이터 입력 (용접 타이머)
+    bWeldDataReady      : BOOL;
+    stWeldCurrent       : UDT_WeldData;
+END_VAR
+
+// ─────────────────────────────────────────────────────────────────
+// 외부 출력
+// ─────────────────────────────────────────────────────────────────
+VAR_OUTPUT
+    // 셀 상태
+    iCellState          : INT;          // E_CellState
+    iCellMode           : INT;          // E_CellMode
+    bCellReady          : BOOL;
+    bCellRunning        : BOOL;
+    bCellFault          : BOOL;
+    bSafetyOK           : BOOL;
+    
+    // 로봇 제어 출력 (PLC → 로봇)
+    bR1_StartCmd        : BOOL;
+    bR1_AbortCmd        : BOOL;
+    bR1_HomeCmd         : BOOL;
+    bR1_EntryPermit     : BOOL;
+    iR1_ProgramNo       : INT;
+    rR1_SpeedOvr        : REAL;
+    
+    bR2_StartCmd        : BOOL;
+    bR2_AbortCmd        : BOOL;
+    bR2_HomeCmd         : BOOL;
+    bR2_EntryPermit     : BOOL;
+    iR2_ProgramNo       : INT;
+    rR2_SpeedOvr        : REAL;
+    
+    // 턴테이블 제어
+    bTT_RotateCmd       : BOOL;
+    bTT_ServoEnable     : BOOL;
+    
+    // 클램프 솔레노이드 (4유닛)
+    aCL_SolClose        : ARRAY[1..4] OF BOOL;
+    aCL_SolOpen         : ARRAY[1..4] OF BOOL;
+    
+    // 안전 출력
+    bDoorLock           : BOOL;
+    
+    // HMI 정보
+    sStatusMsg          : STRING[64];
+    sAlarmMsg           : STRING[64];
+    iAlarmCode          : INT;
+    stProduction        : UDT_ProductionData;
+    
+    // 용접 품질
+    iWeldTotal          : INT;          // 총 용접점 설정
+    iWeldDone           : INT;          // 완료 용접점
+    bWeldNGDetected     : BOOL;
+END_VAR
+
+// ─────────────────────────────────────────────────────────────────
+// 내부 변수
+// ─────────────────────────────────────────────────────────────────
+VAR
+    // 셀 제어
+    iState              : INT;          // 현재 스텝
+    iStateOld           : INT;          // 이전 스텝
+    bFirstScan          : BOOL := TRUE;
+    bCycleActive        : BOOL;
+    
+    // 로봇 인터페이스 구조체
+    stRobot1            : UDT_RobotInterface;
+    stRobot2            : UDT_RobotInterface;
+    
+    // 클램프 제어 FB 인스턴스
+    fbClamp1            : FB_ClampControl;
+    fbClamp2            : FB_ClampControl;
+    fbClamp3            : FB_ClampControl;
+    fbClamp4            : FB_ClampControl;
+    
+    // 턴테이블
+    stTurntable         : UDT_TurntableData;
+    
+    // 안전
+    stSafety            : UDT_SafetySystem;
+    bSafetyWasOK        : BOOL;
+    
+    // 용접 관리
+    aWeldLog            : ARRAY[1..50] OF UDT_WeldData;
+    iWeldLogPtr         : INT;
+    iWeldNGCount        : INT;
+    
+    // 알람 관리
+    aAlarms             : ARRAY[1..20] OF UDT_AlarmEntry;
+    iAlarmPtr           : INT := 1;
+    
+    // 타이머
+    tCycleTimer         : TON;          // 사이클 타임 측정
+    tStepTimeout        : TON;          // 스텝 타임아웃
+    tTTRotateTimeout    : TON;          // 턴테이블 회전 타임아웃
+    tPartCheckDelay     : TON;          // 파트 확인 딜레이
+    tWeldSettleTime     : TON;          // 용접 후 안정 시간
+    tFaultBlinkTimer    : TON;          // 경고등 점멸
+    tAutoRestart        : TON;          // 자동 재시작 딜레이
+    
+    // 사이클 타임 관리
+    rCycleStartTime     : REAL;
+    rLastCycleTime      : REAL;
+    rCycleTimeAccum     : REAL;
+    diCycleCount        : DINT;
+    
+    // 진단
+    iConsecutiveNG      : INT;          // 연속 NG 횟수
+    bQualityStop        : BOOL;         // 품질 정지
+    
+    // 프로그램 데이터
+    aWeldPointsPerModel : ARRAY[1..10] OF INT;    // 차종별 용접점 수
+    aRobotProgPerModel  : ARRAY[1..10] OF INT;    // 차종별 로봇 프로그램 번호
+END_VAR
+
+VAR_TEMP
+    i                   : INT;
+    bAllClamped         : BOOL;
+    bAllUnclamped       : BOOL;
+    bClampFault         : BOOL;
+    bRobotClear         : BOOL;
+    bPartReady          : BOOL;
+    rTempOEE            : REAL;
+END_VAR
+
+VAR CONSTANT
+    C_STEP_TIMEOUT      : TIME := T#30s;
+    C_TT_TIMEOUT        : TIME := T#10s;
+    C_PART_SETTLE       : TIME := T#500ms;
+    C_WELD_SETTLE       : TIME := T#1s;
+    C_MAX_CONSEC_NG     : INT := 3;
+    C_WELD_CURRENT_MIN  : REAL := 8000.0;
+    C_WELD_CURRENT_MAX  : REAL := 12000.0;
+    C_WELD_FORCE_MIN    : REAL := 2.5;
+    C_WELD_FORCE_MAX    : REAL := 5.0;
+    C_WELD_TIME_MIN     : REAL := 100.0;
+    C_WELD_TIME_MAX     : REAL := 400.0;
+END_VAR
+
+BEGIN
+
+// =================================================================
+// 0. 초기화
+// =================================================================
+IF bFirstScan THEN
+    bFirstScan := FALSE;
+    iState := 0;            // ST_IDLE
+    
+    // 차종별 용접점 수 초기화
+    aWeldPointsPerModel[1] := 24;   // 모델 A
+    aWeldPointsPerModel[2] := 32;   // 모델 B
+    aWeldPointsPerModel[3] := 28;   // 모델 C
+    
+    // 차종별 로봇 프로그램 번호
+    aRobotProgPerModel[1] := 101;
+    aRobotProgPerModel[2] := 102;
+    aRobotProgPerModel[3] := 103;
+    
+    sStatusMsg := 'CELL INITIALIZED';
+END_IF;
+
+// =================================================================
+// 1. 안전 시스템 갱신
+// =================================================================
+stSafety.bEstop_Panel  := bEstop_Panel;
+stSafety.bEstop_Robot1 := bEstop_Robot1;
+stSafety.bEstop_Robot2 := bEstop_Robot2;
+stSafety.bEstop_Field  := bEstop_Field;
+stSafety.bDoor_Front   := bDoor_Front;
+stSafety.bDoor_Rear    := bDoor_Rear;
+stSafety.bLightCurtain := bLightCurtain;
+stSafety.bSafetyRelay  := bSafetyRelay;
+stSafety.bHydPressure  := bHydPressure;
+stSafety.bAirPressure  := bAirPressure;
+stSafety.bMuteKeySwitch := bMuteKeySwitch;
+stSafety.bEnableSwitch := bEnableSwitch;
+
+bSafetyOK := "FC_SafetyCheck"(stSafety := stSafety, iMode := iMode);
+stSafety.bSafetyOK := bSafetyOK;
+
+// 비상정지 감지
+IF NOT (bEstop_Panel AND bEstop_Robot1 AND bEstop_Robot2 AND bEstop_Field) THEN
+    stSafety.bEstopActive := TRUE;
+    
+    IF iState <> 999 AND iState <> 0 THEN
+        // 로봇 긴급 정지
+        bR1_AbortCmd := TRUE;
+        bR2_AbortCmd := TRUE;
+        bR1_EntryPermit := FALSE;
+        bR2_EntryPermit := FALSE;
+        
+        // 클램프 유지 (안전)
+        bTT_RotateCmd := FALSE;
+        bTT_ServoEnable := FALSE;
+        
+        iState := 999;     // ST_ESTOP
+        sAlarmMsg := 'EMERGENCY STOP ACTIVATED';
+        iAlarmCode := 1;
+        bCellFault := TRUE;
+    END_IF;
+ELSE
+    stSafety.bEstopActive := FALSE;
+END_IF;
+
+// 안전 상태 변화 감지 (운전 중 안전 이상)
+IF bSafetyWasOK AND NOT bSafetyOK AND iState > 30 AND iState < 900 THEN
+    bR1_AbortCmd := TRUE;
+    bR2_AbortCmd := TRUE;
+    bR1_EntryPermit := FALSE;
+    bR2_EntryPermit := FALSE;
+    iState := 900;          // ST_FAULT
+    sAlarmMsg := 'SAFETY INTERLOCK TRIPPED';
+    iAlarmCode := 2;
+    bCellFault := TRUE;
+END_IF;
+bSafetyWasOK := bSafetyOK;
+
+// 도어 잠금 제어
+IF bCycleActive OR stRobot1.bInCell OR stRobot2.bInCell THEN
+    bDoorLock := TRUE;
+    stSafety.bDoorLock := TRUE;
+ELSE
+    bDoorLock := FALSE;
+    stSafety.bDoorLock := FALSE;
+END_IF;
+
+// =================================================================
+// 2. 로봇 인터페이스 갱신
+// =================================================================
+stRobot1.bReady     := bR1_Ready;
+stRobot1.bBusy      := bR1_Busy;
+stRobot1.bComplete  := bR1_Complete;
+stRobot1.bAtHome    := bR1_AtHome;
+stRobot1.bInCell    := bR1_InCell;
+stRobot1.bFault     := bR1_Fault;
+stRobot1.bServoOn   := bR1_ServoOn;
+stRobot1.iWeldCount := iR1_WeldCount;
+stRobot1.rCycleTime := rR1_CycleTime;
+
+stRobot2.bReady     := bR2_Ready;
+stRobot2.bBusy      := bR2_Busy;
+stRobot2.bComplete  := bR2_Complete;
+stRobot2.bAtHome    := bR2_AtHome;
+stRobot2.bInCell    := bR2_InCell;
+stRobot2.bFault     := bR2_Fault;
+stRobot2.bServoOn   := bR2_ServoOn;
+
+// 로봇 이상 감지
+IF bR1_Fault AND iState > 30 AND iState < 900 THEN
+    iState := 900;
+    sAlarmMsg := 'ROBOT 1 FAULT';
+    iAlarmCode := 10;
+    bCellFault := TRUE;
+END_IF;
+
+IF bR2_Fault AND iState > 30 AND iState < 900 THEN
+    iState := 900;
+    sAlarmMsg := 'ROBOT 2 FAULT';
+    iAlarmCode := 11;
+    bCellFault := TRUE;
+END_IF;
+
+// =================================================================
+// 3. 클램프 제어 갱신
+// =================================================================
+// 센서 데이터 매핑
+fbClamp1.stClamp.bSensorOpen   := aCL_SensorOpen[1];
+fbClamp1.stClamp.bSensorClosed := aCL_SensorClosed[1];
+fbClamp1.stClamp.bPressureOK   := aCL_PressureOK[1];
+
+fbClamp2.stClamp.bSensorOpen   := aCL_SensorOpen[2];
+fbClamp2.stClamp.bSensorClosed := aCL_SensorClosed[2];
+fbClamp2.stClamp.bPressureOK   := aCL_PressureOK[2];
+
+fbClamp3.stClamp.bSensorOpen   := aCL_SensorOpen[3];
+fbClamp3.stClamp.bSensorClosed := aCL_SensorClosed[3];
+fbClamp3.stClamp.bPressureOK   := aCL_PressureOK[3];
+
+fbClamp4.stClamp.bSensorOpen   := aCL_SensorOpen[4];
+fbClamp4.stClamp.bSensorClosed := aCL_SensorClosed[4];
+fbClamp4.stClamp.bPressureOK   := aCL_PressureOK[4];
+
+// 클램프 출력 매핑
+aCL_SolClose[1] := fbClamp1.stClamp.bSolClose;
+aCL_SolOpen[1]  := fbClamp1.stClamp.bSolOpen;
+aCL_SolClose[2] := fbClamp2.stClamp.bSolClose;
+aCL_SolOpen[2]  := fbClamp2.stClamp.bSolOpen;
+aCL_SolClose[3] := fbClamp3.stClamp.bSolClose;
+aCL_SolOpen[3]  := fbClamp3.stClamp.bSolOpen;
+aCL_SolClose[4] := fbClamp4.stClamp.bSolClose;
+aCL_SolOpen[4]  := fbClamp4.stClamp.bSolOpen;
+
+// 클램프 종합 상태
+bAllClamped := (fbClamp1.stClamp.eState = 2) 
+           AND (fbClamp2.stClamp.eState = 2)
+           AND (fbClamp3.stClamp.eState = 2)
+           AND (fbClamp4.stClamp.eState = 2);
+
+bAllUnclamped := (fbClamp1.stClamp.eState = 0)
+            AND (fbClamp2.stClamp.eState = 0)
+            AND (fbClamp3.stClamp.eState = 0)
+            AND (fbClamp4.stClamp.eState = 0);
+
+bClampFault := fbClamp1.stClamp.bFault 
+            OR fbClamp2.stClamp.bFault
+            OR fbClamp3.stClamp.bFault
+            OR fbClamp4.stClamp.bFault;
+
+IF bClampFault AND iState > 30 AND iState < 900 THEN
+    iState := 900;
+    sAlarmMsg := 'CLAMP FAULT DETECTED';
+    iAlarmCode := 20;
+    bCellFault := TRUE;
+END_IF;
+
+// =================================================================
+// 4. 턴테이블 갱신
+// =================================================================
+stTurntable.bAtPos_A     := bTT_AtPosA;
+stTurntable.bAtPos_B     := bTT_AtPosB;
+stTurntable.bPartPresent_A := bTT_PartA;
+stTurntable.bPartPresent_B := bTT_PartB;
+stTurntable.bMotorFault  := bTT_MotorFault;
+
+IF bTT_AtPosA THEN
+    stTurntable.iPosition := 0;
+ELSIF bTT_AtPosB THEN
+    stTurntable.iPosition := 1;
+END_IF;
+
+bTT_RotateCmd   := stTurntable.bRotateCmd;
+bTT_ServoEnable := stTurntable.bServoEnable;
+
+IF bTT_MotorFault AND iState > 30 AND iState < 900 THEN
+    iState := 900;
+    sAlarmMsg := 'TURNTABLE MOTOR FAULT';
+    iAlarmCode := 30;
+    bCellFault := TRUE;
+END_IF;
+
+// =================================================================
+// 5. 메인 시퀀스
+// =================================================================
+iStateOld := iState;
+
+// 스텝 타임아웃 감시 (30초)
+IF iState > 30 AND iState < 900 THEN
+    tStepTimeout(IN := (iState = iStateOld), PT := C_STEP_TIMEOUT);
+    IF tStepTimeout.Q THEN
+        iState := 900;
+        sAlarmMsg := 'STEP TIMEOUT';
+        iAlarmCode := 50;
+        bCellFault := TRUE;
+        tStepTimeout(IN := FALSE);
+    END_IF;
+ELSE
+    tStepTimeout(IN := FALSE);
+END_IF;
+
+CASE iState OF
+    
+    // ─── IDLE ─────────────────────────────────────────────
+    0:  // ST_IDLE
+        bCycleActive := FALSE;
+        bCellRunning := FALSE;
+        sStatusMsg := 'IDLE - PRESS CYCLE START';
+        
+        // 속도 오버라이드 반영
+        rR1_SpeedOvr := rSpeedOverride;
+        rR2_SpeedOvr := rSpeedOverride;
+        
+        IF bCycleStart AND bSafetyOK AND iMode = 2 THEN  // MODE_AUTO
+            iState := 10;       // ST_INIT
+        ELSIF bHomeRequest THEN
+            bR1_HomeCmd := TRUE;
+            bR2_HomeCmd := TRUE;
+            iState := 20;       // ST_HOME_CHECK
+        END_IF;
+    
+    // ─── INIT ─────────────────────────────────────────────
+    10: // ST_INIT
+        sStatusMsg := 'INITIALIZING...';
+        bCellRunning := TRUE;
+        bCycleActive := TRUE;
+        
+        // 프로그램 번호 설정
+        IF iProgramSelect >= 1 AND iProgramSelect <= 10 THEN
+            iR1_ProgramNo := aRobotProgPerModel[iProgramSelect];
+            iR2_ProgramNo := aRobotProgPerModel[iProgramSelect];
+            iWeldTotal := aWeldPointsPerModel[iProgramSelect];
+        ELSE
+            iR1_ProgramNo := 101;     // 기본 프로그램
+            iR2_ProgramNo := 101;
+            iWeldTotal := 24;
+        END_IF;
+        
+        iWeldDone := 0;
+        iWeldNGCount := 0;
+        iWeldLogPtr := 1;
+        bWeldNGDetected := FALSE;
+        bQualityStop := FALSE;
+        
+        // 턴테이블 서보 활성화
+        stTurntable.bServoEnable := TRUE;
+        
+        iState := 20;
+    
+    // ─── HOME CHECK ───────────────────────────────────────
+    20: // ST_HOME_CHECK
+        sStatusMsg := 'CHECKING HOME POSITION';
+        
+        bRobotClear := stRobot1.bAtHome AND stRobot2.bAtHome 
+                       AND NOT stRobot1.bInCell AND NOT stRobot2.bInCell;
+        
+        IF bRobotClear AND bAllUnclamped THEN
+            iState := 30;
+            bR1_HomeCmd := FALSE;
+            bR2_HomeCmd := FALSE;
+        END_IF;
+    
+    // ─── READY ────────────────────────────────────────────
+    30: // ST_READY
+        sStatusMsg := 'READY';
+        bCellReady := TRUE;
+        
+        IF bCycleActive AND bSafetyOK THEN
+            iState := 40;
+            bCellReady := FALSE;
+        END_IF;
+    
+    // ─── TURNTABLE ROTATE ─────────────────────────────────
+    40: // ST_TURNTABLE
+        sStatusMsg := 'TURNTABLE ROTATING';
+        
+        // 로봇이 셀 밖에 있는지 확인
+        IF NOT stRobot1.bInCell AND NOT stRobot2.bInCell THEN
+            stTurntable.bRotateCmd := TRUE;
+            
+            tTTRotateTimeout(IN := TRUE, PT := C_TT_TIMEOUT);
+            
+            // 회전 완료 확인
+            IF stTurntable.bAtPos_A OR stTurntable.bAtPos_B THEN
+                IF NOT stTurntable.bRotating THEN
+                    stTurntable.bRotateCmd := FALSE;
+                    stTurntable.iRotateCount := stTurntable.iRotateCount + 1;
+                    tTTRotateTimeout(IN := FALSE);
+                    iState := 50;
+                END_IF;
+            END_IF;
+            
+            // 타임아웃
+            IF tTTRotateTimeout.Q THEN
+                stTurntable.bRotateCmd := FALSE;
+                tTTRotateTimeout(IN := FALSE);
+                iState := 900;
+                sAlarmMsg := 'TURNTABLE ROTATE TIMEOUT';
+                iAlarmCode := 31;
+                bCellFault := TRUE;
+            END_IF;
+        END_IF;
+    
+    // ─── PART CHECK ───────────────────────────────────────
+    50: // ST_PART_CHECK
+        sStatusMsg := 'CHECKING PART';
+        
+        tPartCheckDelay(IN := TRUE, PT := C_PART_SETTLE);
+        
+        IF tPartCheckDelay.Q THEN
+            tPartCheckDelay(IN := FALSE);
+            
+            // 현재 위치의 파트 확인
+            IF stTurntable.iPosition = 0 THEN
+                bPartReady := stTurntable.bPartPresent_A;
+            ELSE
+                bPartReady := stTurntable.bPartPresent_B;
+            END_IF;
+            
+            IF bPartReady THEN
+                iState := 60;       // 클램프
+            ELSE
+                sStatusMsg := 'NO PART - WAITING';
+                // 자동 모드에서는 대기, 차기 사이클에서 재시도
+                IF bCycleStop THEN
+                    iState := 0;
+                    bCycleActive := FALSE;
+                END_IF;
+            END_IF;
+        END_IF;
+    
+    // ─── CLAMP ────────────────────────────────────────────
+    60: // ST_CLAMP
+        sStatusMsg := 'CLAMPING';
+        
+        // 4개 클램프 동시 닫힘 명령
+        fbClamp1(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        fbClamp2(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        fbClamp3(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        fbClamp4(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        
+        IF bAllClamped THEN
+            iState := 65;
+        END_IF;
+    
+    // ─── CLAMP VERIFY ─────────────────────────────────────
+    65: // ST_CLAMP_VERIFY
+        sStatusMsg := 'VERIFYING CLAMPS';
+        
+        // 모든 클램프 압력/위치 재확인
+        IF bAllClamped AND aCL_PressureOK[1] AND aCL_PressureOK[2] 
+           AND aCL_PressureOK[3] AND aCL_PressureOK[4] THEN
+            iState := 70;
+        ELSE
+            iState := 900;
+            sAlarmMsg := 'CLAMP VERIFY FAILED';
+            iAlarmCode := 21;
+            bCellFault := TRUE;
+        END_IF;
+    
+    // ─── ROBOT ENTER ──────────────────────────────────────
+    70: // ST_ROBOT_ENTER
+        sStatusMsg := 'ROBOT ENTERING';
+        
+        // 도어 잠금 확인 후 진입 허가
+        IF bDoorLock THEN
+            bR1_EntryPermit := TRUE;
+            bR1_StartCmd    := TRUE;
+            rR1_SpeedOvr    := rSpeedOverride;
+            
+            // R2도 동시 진입 (핸들링)
+            IF stRobot2.bReady AND stRobot2.bServoOn THEN
+                bR2_EntryPermit := TRUE;
+                bR2_StartCmd    := TRUE;
+                rR2_SpeedOvr    := rSpeedOverride;
+            END_IF;
+            
+            // R1이 작업 위치 도달
+            IF stRobot1.bBusy OR stRobot1.bInCell THEN
+                bR1_StartCmd := FALSE;
+                bR2_StartCmd := FALSE;
+                iState := 80;
+            END_IF;
+        END_IF;
+    
+    // ─── WELDING ──────────────────────────────────────────
+    80: // ST_WELDING
+        sStatusMsg := 'WELDING IN PROGRESS';
+        
+        // 용접 데이터 수신 및 품질 검사
+        IF bWeldDataReady THEN
+            // 용접 로그 기록
+            IF iWeldLogPtr <= 50 THEN
+                aWeldLog[iWeldLogPtr] := stWeldCurrent;
+                
+                // 품질 검사
+                aWeldLog[iWeldLogPtr].bResult := "FC_WeldQualityCheck"(
+                    stWeld      := stWeldCurrent,
+                    rCurrentMin := C_WELD_CURRENT_MIN,
+                    rCurrentMax := C_WELD_CURRENT_MAX,
+                    rForceMin   := C_WELD_FORCE_MIN,
+                    rForceMax   := C_WELD_FORCE_MAX,
+                    rTimeMin    := C_WELD_TIME_MIN,
+                    rTimeMax    := C_WELD_TIME_MAX
+                );
+                
+                IF aWeldLog[iWeldLogPtr].bResult THEN
+                    aWeldLog[iWeldLogPtr].sResult := 'OK';
+                    iConsecutiveNG := 0;
+                ELSE
+                    aWeldLog[iWeldLogPtr].sResult := 'NG';
+                    iWeldNGCount := iWeldNGCount + 1;
+                    iConsecutiveNG := iConsecutiveNG + 1;
+                    bWeldNGDetected := TRUE;
+                    
+                    // 연속 NG 3회 → 품질 정지
+                    IF iConsecutiveNG >= C_MAX_CONSEC_NG THEN
+                        bQualityStop := TRUE;
+                        iState := 900;
+                        sAlarmMsg := 'QUALITY STOP - 3 CONSECUTIVE NG';
+                        iAlarmCode := 40;
+                        bCellFault := TRUE;
+                    END_IF;
+                END_IF;
+                
+                iWeldLogPtr := iWeldLogPtr + 1;
+                iWeldDone := iWeldDone + 1;
+            END_IF;
+        END_IF;
+        
+        // R1 용접 완료
+        IF stRobot1.bComplete THEN
+            iState := 85;
+        END_IF;
+    
+    // ─── WELD CHECK ───────────────────────────────────────
+    85: // ST_WELD_CHECK
+        sStatusMsg := 'CHECKING WELD RESULT';
+        
+        tWeldSettleTime(IN := TRUE, PT := C_WELD_SETTLE);
+        
+        IF tWeldSettleTime.Q THEN
+            tWeldSettleTime(IN := FALSE);
+            
+            // 최종 품질 판정
+            IF iWeldNGCount = 0 THEN
+                stProduction.diGoodParts := stProduction.diGoodParts + 1;
+            ELSE
+                stProduction.diNGParts := stProduction.diNGParts + 1;
+            END_IF;
+            stProduction.diTotalParts := stProduction.diTotalParts + 1;
+            stProduction.diShiftCount := stProduction.diShiftCount + 1;
+            
+            iState := 90;
+        END_IF;
+    
+    // ─── ROBOT EXIT ───────────────────────────────────────
+    90: // ST_ROBOT_EXIT
+        sStatusMsg := 'ROBOTS EXITING';
+        
+        // 로봇 복귀 신호
+        bR1_StartCmd    := FALSE;
+        bR2_StartCmd    := FALSE;
+        bR1_EntryPermit := FALSE;
+        bR2_EntryPermit := FALSE;
+        bR1_HomeCmd     := TRUE;
+        bR2_HomeCmd     := TRUE;
+        
+        // 로봇이 셀 밖으로 나갔는지 확인
+        IF NOT stRobot1.bInCell AND NOT stRobot2.bInCell 
+           AND stRobot1.bAtHome AND stRobot2.bAtHome THEN
+            bR1_HomeCmd := FALSE;
+            bR2_HomeCmd := FALSE;
+            iState := 100;
+        END_IF;
+    
+    // ─── UNCLAMP ──────────────────────────────────────────
+    100: // ST_UNCLAMP
+        sStatusMsg := 'UNCLAMPING';
+        
+        fbClamp1(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        fbClamp2(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        fbClamp3(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        fbClamp4(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        
+        IF bAllUnclamped THEN
+            iState := 110;
+        END_IF;
+    
+    // ─── PART OUT ─────────────────────────────────────────
+    110: // ST_PART_OUT
+        sStatusMsg := 'PART EXCHANGE';
+        
+        // 사이클 타임 기록
+        rLastCycleTime := stProduction.rCycleTimeCur;
+        stProduction.rCycleTimeCur := rR1_CycleTime;
+        
+        // 사이클 타임 최소/최대 갱신
+        IF stProduction.rCycleTimeCur > 0.0 THEN
+            IF stProduction.rCycleTimeMin = 0.0 OR 
+               stProduction.rCycleTimeCur < stProduction.rCycleTimeMin THEN
+                stProduction.rCycleTimeMin := stProduction.rCycleTimeCur;
+            END_IF;
+            IF stProduction.rCycleTimeCur > stProduction.rCycleTimeMax THEN
+                stProduction.rCycleTimeMax := stProduction.rCycleTimeCur;
+            END_IF;
+            
+            // 이동 평균
+            rCycleTimeAccum := rCycleTimeAccum + stProduction.rCycleTimeCur;
+            diCycleCount := diCycleCount + 1;
+            stProduction.rCycleTime := rCycleTimeAccum / DINT_TO_REAL(diCycleCount);
+        END_IF;
+        
+        iState := 120;
+    
+    // ─── CYCLE END ────────────────────────────────────────
+    120: // ST_CYCLE_END
+        sStatusMsg := 'CYCLE COMPLETE';
+        
+        // OEE 계산
+        rTempOEE := "FC_CalcOEE"(
+            stProd          := stProduction,
+            rIdealCycleTime := 45.0,
+            diPlannedTime   := 28800
+        );
+        
+        // 계속 운전 또는 정지
+        IF bCycleStop THEN
+            iState := 0;
+            bCycleActive := FALSE;
+        ELSIF bSafetyOK AND NOT bQualityStop THEN
+            // 다음 사이클
+            iState := 40;       // 턴테이블부터 재시작
+            iWeldDone := 0;
+            iWeldNGCount := 0;
+            iWeldLogPtr := 1;
+            bWeldNGDetected := FALSE;
+            iConsecutiveNG := 0;
+        END_IF;
+    
+    // ─── FAULT ────────────────────────────────────────────
+    900: // ST_FAULT
+        bCellFault  := TRUE;
+        bCellRunning := FALSE;
+        
+        // 경고등 점멸
+        tFaultBlinkTimer(IN := NOT tFaultBlinkTimer.Q, PT := T#500ms);
+        
+        // 로봇 정지
+        bR1_AbortCmd := TRUE;
+        bR2_AbortCmd := TRUE;
+        bR1_EntryPermit := FALSE;
+        bR2_EntryPermit := FALSE;
+        
+        // 리셋 처리
+        IF bReset AND bSafetyOK THEN
+            bCellFault := FALSE;
+            bR1_AbortCmd := FALSE;
+            bR2_AbortCmd := FALSE;
+            
+            // 클램프 리셋
+            fbClamp1(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            fbClamp2(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            fbClamp3(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            fbClamp4(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            
+            bQualityStop := FALSE;
+            iConsecutiveNG := 0;
+            iState := 0;
+            sAlarmMsg := '';
+            iAlarmCode := 0;
+            sStatusMsg := 'FAULT RESET - RETURN TO IDLE';
+        END_IF;
+    
+    // ─── E-STOP ───────────────────────────────────────────
+    999: // ST_ESTOP
+        bCellFault  := TRUE;
+        bCellRunning := FALSE;
+        sStatusMsg  := 'EMERGENCY STOP';
+        
+        // 모든 출력 안전 상태
+        bR1_StartCmd    := FALSE;
+        bR1_EntryPermit := FALSE;
+        bR2_StartCmd    := FALSE;
+        bR2_EntryPermit := FALSE;
+        stTurntable.bRotateCmd   := FALSE;
+        stTurntable.bServoEnable := FALSE;
+        
+        // E-STOP 해제 + 리셋
+        IF NOT stSafety.bEstopActive AND bReset THEN
+            bR1_AbortCmd := FALSE;
+            bR2_AbortCmd := FALSE;
+            iState := 0;
+            bCellFault := FALSE;
+            sAlarmMsg := '';
+            iAlarmCode := 0;
+            sStatusMsg := 'E-STOP CLEARED';
+        END_IF;
+        
+END_CASE;
+
+// =================================================================
+// 6. 출력 상태 갱신
+// =================================================================
+iCellState := iState;
+iCellMode  := iMode;
+
+// 교대 리셋
+IF bShiftReset THEN
+    stProduction.diShiftCount := 0;
+END_IF;
+
+END_FUNCTION_BLOCK

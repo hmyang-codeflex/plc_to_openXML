@@ -1,0 +1,2681 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://www.plcopen.org/xml/tc6_0201" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <fileHeader companyName="" productName="" productVersion="1.0" creationDateTime="2026-03-16T12:13:50.320858"/>
+  <contentHeader name="">
+    <coordinateInfo>
+      <fbd>
+        <scaling x="1" y="1"/>
+      </fbd>
+      <ld>
+        <scaling x="1" y="1"/>
+      </ld>
+      <sfc>
+        <scaling x="1" y="1"/>
+      </sfc>
+    </coordinateInfo>
+  </contentHeader>
+  <types>
+    <dataTypes>
+      <dataType name="E_CellMode">
+        <baseType>
+          <enum>
+            <values>
+              <value name="MODE_OFF" value="0"/>
+              <value name="MODE_MANUAL" value="1"/>
+              <value name="MODE_AUTO" value="2"/>
+              <value name="MODE_SEMI" value="3"/>
+              <value name="MODE_DRY_RUN" value="4"/>
+              <value name="MODE_MAINT" value="5"/>
+            </values>
+          </enum>
+        </baseType>
+      </dataType>
+      <dataType name="E_CellState">
+        <baseType>
+          <enum>
+            <values>
+              <value name="ST_IDLE" value="0"/>
+              <value name="ST_INIT" value="10"/>
+              <value name="ST_HOME_CHECK" value="20"/>
+              <value name="ST_READY" value="30"/>
+              <value name="ST_TURNTABLE" value="40"/>
+              <value name="ST_PART_CHECK" value="50"/>
+              <value name="ST_CLAMP" value="60"/>
+              <value name="ST_CLAMP_VERIFY" value="65"/>
+              <value name="ST_ROBOT_ENTER" value="70"/>
+              <value name="ST_WELDING" value="80"/>
+              <value name="ST_WELD_CHECK" value="85"/>
+              <value name="ST_ROBOT_EXIT" value="90"/>
+              <value name="ST_UNCLAMP" value="100"/>
+              <value name="ST_PART_OUT" value="110"/>
+              <value name="ST_CYCLE_END" value="120"/>
+              <value name="ST_FAULT" value="900"/>
+              <value name="ST_ESTOP" value="999"/>
+            </values>
+          </enum>
+        </baseType>
+      </dataType>
+      <dataType name="E_RobotState">
+        <baseType>
+          <enum>
+            <values>
+              <value name="ROB_IDLE" value="0"/>
+              <value name="ROB_HOME" value="1"/>
+              <value name="ROB_MOVING" value="2"/>
+              <value name="ROB_AT_WORK" value="3"/>
+              <value name="ROB_WELDING" value="4"/>
+              <value name="ROB_COMPLETE" value="5"/>
+              <value name="ROB_FAULT" value="9"/>
+            </values>
+          </enum>
+        </baseType>
+      </dataType>
+      <dataType name="E_ClampState">
+        <baseType>
+          <enum>
+            <values>
+              <value name="CL_OPEN" value="0"/>
+              <value name="CL_CLOSING" value="1"/>
+              <value name="CL_CLOSED" value="2"/>
+              <value name="CL_OPENING" value="3"/>
+              <value name="CL_FAULT" value="9"/>
+            </values>
+          </enum>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_RobotInterface">
+        <baseType>
+          <struct>
+            <variable name="bStartCmd">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>작업 시작 명령</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bAbortCmd">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>작업 중단</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bHomeCmd">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>원점 복귀 명령</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bEntryPermit">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>셀 진입 허가</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iProgramNo">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>작업 프로그램 번호</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rSpeedOverride">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>속도 오버라이드 [%]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bReady">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>준비 완료</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bBusy">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>작업 중</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bComplete">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>작업 완료</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bAtHome">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>원점 위치</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bInCell">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>셀 내부 존재</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bFault">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>이상 발생</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bServoOn">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>서보 전원 ON</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iCurrentProg">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>현재 실행 프로그램</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iWeldCount">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>완료 용접점 수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCycleTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>로봇 사이클 타임 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="sFaultMsg">
+              <type>
+                <string length="64"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>이상 메시지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="eState">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>E_RobotState</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_ClampUnit">
+        <baseType>
+          <struct>
+            <variable name="bSensorOpen">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>열림 감지 센서</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bSensorClosed">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>닫힘 감지 센서</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bPressureOK">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>유압 압력 정상</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bSolClose">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>닫힘 솔레노이드</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bSolOpen">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>열림 솔레노이드</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="eState">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>E_ClampState</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bFault">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="sFaultCode">
+              <type>
+                <string length="16"/>
+              </type>
+            </variable>
+            <variable name="tCloseTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>최근 닫힘 소요시간 [ms]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tOpenTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>최근 열림 소요시간 [ms]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iCycleCount">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>동작 횟수</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_TurntableData">
+        <baseType>
+          <struct>
+            <variable name="bAtPos_A">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>A위치 확인</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bAtPos_B">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>B위치 확인</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bPartPresent_A">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>A측 파트 존재</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bPartPresent_B">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>B측 파트 존재</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bMotorFault">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>모터 이상</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bRotating">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>회전 중</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bRotateCmd">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>회전 명령</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bServoEnable">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>서보 활성화</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iPosition">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>현재 위치 (0=A, 1=B)</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iRotateCount">
+              <type>
+                <DINT/>
+              </type>
+            </variable>
+            <variable name="rLastRotTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>최근 회전 시간 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_SafetySystem">
+        <baseType>
+          <struct>
+            <variable name="bEstop_Panel">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>패널 비상정지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bEstop_Robot1">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>R1 비상정지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bEstop_Robot2">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>R2 비상정지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bEstop_Field">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>필드 비상정지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bDoor_Front">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>전면 도어 닫힘</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bDoor_Rear">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>후면 도어 닫힘</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bLightCurtain">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>라이트커튼 정상</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bSafetyRelay">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>안전 릴레이 피드백</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bHydPressure">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>유압 압력 정상</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bAirPressure">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>공압 정상</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bSafetyOK">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>종합 안전 상태</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bEstopActive">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>비상정지 활성</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bDoorLock">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>도어 잠금 솔레노이드</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bMuteActive">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>뮤팅 활성</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bMuteKeySwitch">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>뮤팅 키스위치</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bEnableSwitch">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>이네이블 스위치 (3단)</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_WeldData">
+        <baseType>
+          <struct>
+            <variable name="iWeldID">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>용접점 번호</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCurrent">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>용접 전류 [A]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rVoltage">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>전압 [V]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rForce">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>가압력 [kN]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>통전 시간 [ms]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bResult">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>합격 여부</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="sResult">
+              <type>
+                <string length="8"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>OK / NG / SKIP</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_ProductionData">
+        <baseType>
+          <struct>
+            <variable name="diTotalParts">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>총 생산 수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="diGoodParts">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>양품 수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="diNGParts">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>불량 수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="diShiftCount">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>근무 교대 생산 수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCycleTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>평균 사이클 타임 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCycleTimeCur">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>현재 사이클 타임 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCycleTimeMin">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>최소 사이클 타임</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCycleTimeMax">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>최대 사이클 타임</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rAvailability">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>가동률 [%]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rPerformance">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>성능 [%]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rQuality">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>품질률 [%]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rOEE">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>OEE [%]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="diDowntime">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>비가동 시간 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="diRuntime">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>가동 시간 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="sPartID">
+              <type>
+                <string length="20"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>현재 파트 ID</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="sModelCode">
+              <type>
+                <string length="16"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>차종 코드</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+      <dataType name="UDT_AlarmEntry">
+        <baseType>
+          <struct>
+            <variable name="iCode">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>알람 코드</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="sMessage">
+              <type>
+                <string length="64"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>알람 메시지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bActive">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>현재 활성</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bAcknowledged">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>확인됨</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="dtOccurred">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>발생 타임스탬프</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iCount">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>발생 횟수</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </struct>
+        </baseType>
+      </dataType>
+    </dataTypes>
+    <pous>
+      <pou name="FB_ClampControl" pouType="functionBlock">
+        <interface>
+          <inputVars>
+            <variable name="bCmdClose">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bCmdOpen">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bReset">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </inputVars>
+          <outputVars>
+            <variable name="stClamp">
+              <type>
+                <derived name="UDT_ClampUnit"/>
+              </type>
+            </variable>
+          </outputVars>
+          <localVars>
+            <variable name="tCloseTimeout">
+              <type>
+                <derived name="TON"/>
+              </type>
+            </variable>
+            <variable name="tOpenTimeout">
+              <type>
+                <derived name="TON"/>
+              </type>
+            </variable>
+            <variable name="tMeasure">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>동작 시간 측정</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rTimerValue">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="bCloseReq">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bOpenReq">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </localVars>
+          <localVars constant="true">
+            <variable name="C_CLOSE_TIMEOUT">
+              <type>
+                <TIME/>
+              </type>
+              <initialValue>
+                <simpleValue value="T#3s"/>
+              </initialValue>
+            </variable>
+            <variable name="C_OPEN_TIMEOUT">
+              <type>
+                <TIME/>
+              </type>
+              <initialValue>
+                <simpleValue value="T#2s"/>
+              </initialValue>
+            </variable>
+          </localVars>
+        </interface>
+        <body>
+          <ST>
+            <xhtml:xhtml>// 리셋 처리
+IF bReset AND stClamp.bFault THEN
+    stClamp.bFault := FALSE;
+    stClamp.eState := 0;    // CL_OPEN
+    stClamp.sFaultCode := '';
+END_IF;
+
+// 이상 상태에서는 솔레노이드 OFF
+IF stClamp.bFault THEN
+    stClamp.bSolClose := FALSE;
+    stClamp.bSolOpen  := FALSE;
+    RETURN;
+END_IF;
+
+// 닫힘 명령
+IF bCmdClose AND NOT bCmdOpen AND stClamp.eState = 0 THEN
+    bCloseReq := TRUE;
+    bOpenReq  := FALSE;
+    stClamp.eState := 1;     // CL_CLOSING
+    stClamp.bSolClose := TRUE;
+    stClamp.bSolOpen  := FALSE;
+END_IF;
+
+// 열림 명령
+IF bCmdOpen AND NOT bCmdClose AND stClamp.eState = 2 THEN
+    bOpenReq  := TRUE;
+    bCloseReq := FALSE;
+    stClamp.eState := 3;     // CL_OPENING
+    stClamp.bSolClose := FALSE;
+    stClamp.bSolOpen  := TRUE;
+END_IF;
+
+// 닫힘 확인
+IF bCloseReq THEN
+    tCloseTimeout(IN := TRUE, PT := C_CLOSE_TIMEOUT);
+    
+    IF stClamp.bSensorClosed AND stClamp.bPressureOK THEN
+        stClamp.eState := 2;     // CL_CLOSED
+        stClamp.iCycleCount := stClamp.iCycleCount + 1;
+        bCloseReq := FALSE;
+        tCloseTimeout(IN := FALSE);
+    ELSIF tCloseTimeout.Q THEN
+        stClamp.eState := 9;     // CL_FAULT
+        stClamp.bFault := TRUE;
+        stClamp.sFaultCode := 'CLOSE_TIMEOUT';
+        stClamp.bSolClose := FALSE;
+        bCloseReq := FALSE;
+        tCloseTimeout(IN := FALSE);
+    END_IF;
+END_IF;
+
+// 열림 확인
+IF bOpenReq THEN
+    tOpenTimeout(IN := TRUE, PT := C_OPEN_TIMEOUT);
+    
+    IF stClamp.bSensorOpen THEN
+        stClamp.eState := 0;     // CL_OPEN
+        bOpenReq := FALSE;
+        tOpenTimeout(IN := FALSE);
+    ELSIF tOpenTimeout.Q THEN
+        stClamp.eState := 9;     // CL_FAULT
+        stClamp.bFault := TRUE;
+        stClamp.sFaultCode := 'OPEN_TIMEOUT';
+        stClamp.bSolOpen := FALSE;
+        bOpenReq := FALSE;
+        tOpenTimeout(IN := FALSE);
+    END_IF;
+END_IF;</xhtml:xhtml>
+          </ST>
+        </body>
+      </pou>
+      <pou name="FC_SafetyCheck" pouType="function">
+        <interface>
+          <returnType>
+            <BOOL/>
+          </returnType>
+          <inputVars>
+            <variable name="stSafety">
+              <type>
+                <derived name="UDT_SafetySystem"/>
+              </type>
+            </variable>
+            <variable name="iMode">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>E_CellMode</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </inputVars>
+          <tempVars>
+            <variable name="bAllOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bEstopOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bDoorOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bBarrierOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bPressureOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </tempVars>
+        </interface>
+        <body>
+          <ST>
+            <xhtml:xhtml>// 비상정지 체인
+bEstopOK := stSafety.bEstop_Panel 
+        AND stSafety.bEstop_Robot1 
+        AND stSafety.bEstop_Robot2 
+        AND stSafety.bEstop_Field;
+
+// 도어 인터록
+bDoorOK := stSafety.bDoor_Front AND stSafety.bDoor_Rear;
+
+// 라이트커튼 (수동 모드에서 뮤팅 가능)
+IF iMode = 1 AND stSafety.bMuteKeySwitch THEN   // MODE_MANUAL
+    bBarrierOK := TRUE;     // 뮤팅 우회
+ELSE
+    bBarrierOK := stSafety.bLightCurtain;
+END_IF;
+
+// 유틸리티 압력
+bPressureOK := stSafety.bHydPressure AND stSafety.bAirPressure;
+
+// 종합 안전 판정
+bAllOK := bEstopOK AND bDoorOK AND bBarrierOK AND bPressureOK
+          AND stSafety.bSafetyRelay;
+
+FC_SafetyCheck := bAllOK;</xhtml:xhtml>
+          </ST>
+        </body>
+      </pou>
+      <pou name="FC_WeldQualityCheck" pouType="function">
+        <interface>
+          <returnType>
+            <BOOL/>
+          </returnType>
+          <inputVars>
+            <variable name="stWeld">
+              <type>
+                <derived name="UDT_WeldData"/>
+              </type>
+            </variable>
+            <variable name="rCurrentMin">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>전류 하한</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCurrentMax">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>전류 상한</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rForceMin">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>가압력 하한</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rForceMax">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>가압력 상한</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rTimeMin">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>통전시간 하한 [ms]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rTimeMax">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>통전시간 상한 [ms]</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </inputVars>
+          <tempVars>
+            <variable name="bCurrentOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bForceOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTimeOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </tempVars>
+        </interface>
+        <body>
+          <ST>
+            <xhtml:xhtml>bCurrentOK := (stWeld.rCurrent &gt;= rCurrentMin) AND (stWeld.rCurrent &lt;= rCurrentMax);
+bForceOK   := (stWeld.rForce &gt;= rForceMin)     AND (stWeld.rForce &lt;= rForceMax);
+bTimeOK    := (stWeld.rTime &gt;= rTimeMin)        AND (stWeld.rTime &lt;= rTimeMax);
+
+FC_WeldQualityCheck := bCurrentOK AND bForceOK AND bTimeOK;</xhtml:xhtml>
+          </ST>
+        </body>
+      </pou>
+      <pou name="FC_CalcOEE" pouType="function">
+        <interface>
+          <returnType>
+            <REAL/>
+          </returnType>
+          <inOutVars>
+            <variable name="stProd">
+              <type>
+                <derived name="UDT_ProductionData"/>
+              </type>
+            </variable>
+          </inOutVars>
+          <inputVars>
+            <variable name="rIdealCycleTime">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>이상 사이클 타임 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="diPlannedTime">
+              <type>
+                <DINT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>계획 가동 시간 [초]</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </inputVars>
+          <tempVars>
+            <variable name="rA">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>Availability</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rP">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>Performance</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rQ">
+              <type>
+                <REAL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>Quality</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rTotalTime">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+          </tempVars>
+        </interface>
+        <body>
+          <ST>
+            <xhtml:xhtml>rTotalTime := DINT_TO_REAL(stProd.diRuntime + stProd.diDowntime);
+
+// 가동률 = 가동시간 / 계획시간
+IF diPlannedTime &gt; 0 THEN
+    rA := DINT_TO_REAL(stProd.diRuntime) / DINT_TO_REAL(diPlannedTime) * 100.0;
+ELSE
+    rA := 0.0;
+END_IF;
+
+// 성능 = (이상CT × 생산수) / 가동시간
+IF stProd.diRuntime &gt; 0 THEN
+    rP := (rIdealCycleTime * DINT_TO_REAL(stProd.diTotalParts))
+          / DINT_TO_REAL(stProd.diRuntime) * 100.0;
+ELSE
+    rP := 0.0;
+END_IF;
+
+// 품질률 = 양품 / 전체
+IF stProd.diTotalParts &gt; 0 THEN
+    rQ := DINT_TO_REAL(stProd.diGoodParts) / DINT_TO_REAL(stProd.diTotalParts) * 100.0;
+ELSE
+    rQ := 0.0;
+END_IF;
+
+// 클램핑
+IF rA &gt; 100.0 THEN rA := 100.0; END_IF;
+IF rP &gt; 100.0 THEN rP := 100.0; END_IF;
+IF rQ &gt; 100.0 THEN rQ := 100.0; END_IF;
+
+stProd.rAvailability := rA;
+stProd.rPerformance  := rP;
+stProd.rQuality      := rQ;
+stProd.rOEE          := rA * rP * rQ / 10000.0;
+
+FC_CalcOEE := stProd.rOEE;</xhtml:xhtml>
+          </ST>
+        </body>
+      </pou>
+      <pou name="FB_WeldCell_Main" pouType="functionBlock">
+        <interface>
+          <inputVars>
+            <variable name="iMode">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>E_CellMode</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bCycleStart">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>사이클 시작</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bCycleStop">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>사이클 정지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bReset">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>이상 리셋</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bHomeRequest">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>원점 복귀 요청</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bShiftReset">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>교대 리셋</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iProgramSelect">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>프로그램 선택 (차종)</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rSpeedOverride">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="100.0"/>
+              </initialValue>
+              <documentation>
+                <xhtml:xhtml>속도 오버라이드 [%]</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bR1_Ready">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_Busy">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_Complete">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_AtHome">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_InCell">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_Fault">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_ServoOn">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="iR1_WeldCount">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="rR1_CycleTime">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="bR2_Ready">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_Busy">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_Complete">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_AtHome">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_InCell">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_Fault">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_ServoOn">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bEstop_Panel">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bEstop_Robot1">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bEstop_Robot2">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bEstop_Field">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bDoor_Front">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bDoor_Rear">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bLightCurtain">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bSafetyRelay">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bHydPressure">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bAirPressure">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bMuteKeySwitch">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bEnableSwitch">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTT_AtPosA">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTT_AtPosB">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTT_PartA">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTT_PartB">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTT_MotorFault">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="aCL_SensorOpen">
+              <type>
+                <array>
+                  <dimension lower="1" upper="4"/>
+                  <baseType>
+                    <BOOL/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="aCL_SensorClosed">
+              <type>
+                <array>
+                  <dimension lower="1" upper="4"/>
+                  <baseType>
+                    <BOOL/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="aCL_PressureOK">
+              <type>
+                <array>
+                  <dimension lower="1" upper="4"/>
+                  <baseType>
+                    <BOOL/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="bWeldDataReady">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="stWeldCurrent">
+              <type>
+                <derived name="UDT_WeldData"/>
+              </type>
+            </variable>
+          </inputVars>
+          <outputVars>
+            <variable name="iCellState">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>E_CellState</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iCellMode">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>E_CellMode</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bCellReady">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bCellRunning">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bCellFault">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bSafetyOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_StartCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_AbortCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_HomeCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR1_EntryPermit">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="iR1_ProgramNo">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="rR1_SpeedOvr">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="bR2_StartCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_AbortCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_HomeCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bR2_EntryPermit">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="iR2_ProgramNo">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="rR2_SpeedOvr">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="bTT_RotateCmd">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bTT_ServoEnable">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="aCL_SolClose">
+              <type>
+                <array>
+                  <dimension lower="1" upper="4"/>
+                  <baseType>
+                    <BOOL/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="aCL_SolOpen">
+              <type>
+                <array>
+                  <dimension lower="1" upper="4"/>
+                  <baseType>
+                    <BOOL/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="bDoorLock">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="sStatusMsg">
+              <type>
+                <string length="64"/>
+              </type>
+            </variable>
+            <variable name="sAlarmMsg">
+              <type>
+                <string length="64"/>
+              </type>
+            </variable>
+            <variable name="iAlarmCode">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="stProduction">
+              <type>
+                <derived name="UDT_ProductionData"/>
+              </type>
+            </variable>
+            <variable name="iWeldTotal">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>총 용접점 설정</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iWeldDone">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>완료 용접점</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bWeldNGDetected">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+          </outputVars>
+          <localVars>
+            <variable name="iState">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>현재 스텝</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="iStateOld">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>이전 스텝</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bFirstScan">
+              <type>
+                <BOOL/>
+              </type>
+              <initialValue>
+                <simpleValue value="TRUE"/>
+              </initialValue>
+            </variable>
+            <variable name="bCycleActive">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="stRobot1">
+              <type>
+                <derived name="UDT_RobotInterface"/>
+              </type>
+            </variable>
+            <variable name="stRobot2">
+              <type>
+                <derived name="UDT_RobotInterface"/>
+              </type>
+            </variable>
+            <variable name="fbClamp1">
+              <type>
+                <derived name="FB_ClampControl"/>
+              </type>
+            </variable>
+            <variable name="fbClamp2">
+              <type>
+                <derived name="FB_ClampControl"/>
+              </type>
+            </variable>
+            <variable name="fbClamp3">
+              <type>
+                <derived name="FB_ClampControl"/>
+              </type>
+            </variable>
+            <variable name="fbClamp4">
+              <type>
+                <derived name="FB_ClampControl"/>
+              </type>
+            </variable>
+            <variable name="stTurntable">
+              <type>
+                <derived name="UDT_TurntableData"/>
+              </type>
+            </variable>
+            <variable name="stSafety">
+              <type>
+                <derived name="UDT_SafetySystem"/>
+              </type>
+            </variable>
+            <variable name="bSafetyWasOK">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="aWeldLog">
+              <type>
+                <array>
+                  <dimension lower="1" upper="50"/>
+                  <baseType>
+                    <derived name="UDT_WeldData"/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="iWeldLogPtr">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="iWeldNGCount">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="aAlarms">
+              <type>
+                <array>
+                  <dimension lower="1" upper="20"/>
+                  <baseType>
+                    <derived name="UDT_AlarmEntry"/>
+                  </baseType>
+                </array>
+              </type>
+            </variable>
+            <variable name="iAlarmPtr">
+              <type>
+                <INT/>
+              </type>
+              <initialValue>
+                <simpleValue value="1"/>
+              </initialValue>
+            </variable>
+            <variable name="tCycleTimer">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>사이클 타임 측정</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tStepTimeout">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>스텝 타임아웃</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tTTRotateTimeout">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>턴테이블 회전 타임아웃</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tPartCheckDelay">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>파트 확인 딜레이</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tWeldSettleTime">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>용접 후 안정 시간</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tFaultBlinkTimer">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>경고등 점멸</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="tAutoRestart">
+              <type>
+                <derived name="TON"/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>자동 재시작 딜레이</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="rCycleStartTime">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="rLastCycleTime">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="rCycleTimeAccum">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+            <variable name="diCycleCount">
+              <type>
+                <DINT/>
+              </type>
+            </variable>
+            <variable name="iConsecutiveNG">
+              <type>
+                <INT/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>연속 NG 횟수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="bQualityStop">
+              <type>
+                <BOOL/>
+              </type>
+              <documentation>
+                <xhtml:xhtml>품질 정지</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="aWeldPointsPerModel">
+              <type>
+                <array>
+                  <dimension lower="1" upper="10"/>
+                  <baseType>
+                    <INT/>
+                  </baseType>
+                </array>
+              </type>
+              <documentation>
+                <xhtml:xhtml>차종별 용접점 수</xhtml:xhtml>
+              </documentation>
+            </variable>
+            <variable name="aRobotProgPerModel">
+              <type>
+                <array>
+                  <dimension lower="1" upper="10"/>
+                  <baseType>
+                    <INT/>
+                  </baseType>
+                </array>
+              </type>
+              <documentation>
+                <xhtml:xhtml>차종별 로봇 프로그램 번호</xhtml:xhtml>
+              </documentation>
+            </variable>
+          </localVars>
+          <tempVars>
+            <variable name="i">
+              <type>
+                <INT/>
+              </type>
+            </variable>
+            <variable name="bAllClamped">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bAllUnclamped">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bClampFault">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bRobotClear">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="bPartReady">
+              <type>
+                <BOOL/>
+              </type>
+            </variable>
+            <variable name="rTempOEE">
+              <type>
+                <REAL/>
+              </type>
+            </variable>
+          </tempVars>
+          <localVars constant="true">
+            <variable name="C_STEP_TIMEOUT">
+              <type>
+                <TIME/>
+              </type>
+              <initialValue>
+                <simpleValue value="T#30s"/>
+              </initialValue>
+            </variable>
+            <variable name="C_TT_TIMEOUT">
+              <type>
+                <TIME/>
+              </type>
+              <initialValue>
+                <simpleValue value="T#10s"/>
+              </initialValue>
+            </variable>
+            <variable name="C_PART_SETTLE">
+              <type>
+                <TIME/>
+              </type>
+              <initialValue>
+                <simpleValue value="T#500ms"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_SETTLE">
+              <type>
+                <TIME/>
+              </type>
+              <initialValue>
+                <simpleValue value="T#1s"/>
+              </initialValue>
+            </variable>
+            <variable name="C_MAX_CONSEC_NG">
+              <type>
+                <INT/>
+              </type>
+              <initialValue>
+                <simpleValue value="3"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_CURRENT_MIN">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="8000.0"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_CURRENT_MAX">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="12000.0"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_FORCE_MIN">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="2.5"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_FORCE_MAX">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="5.0"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_TIME_MIN">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="100.0"/>
+              </initialValue>
+            </variable>
+            <variable name="C_WELD_TIME_MAX">
+              <type>
+                <REAL/>
+              </type>
+              <initialValue>
+                <simpleValue value="400.0"/>
+              </initialValue>
+            </variable>
+          </localVars>
+        </interface>
+        <body>
+          <ST>
+            <xhtml:xhtml>// =================================================================
+// 0. 초기화
+// =================================================================
+IF bFirstScan THEN
+    bFirstScan := FALSE;
+    iState := 0;            // ST_IDLE
+    
+    // 차종별 용접점 수 초기화
+    aWeldPointsPerModel[1] := 24;   // 모델 A
+    aWeldPointsPerModel[2] := 32;   // 모델 B
+    aWeldPointsPerModel[3] := 28;   // 모델 C
+    
+    // 차종별 로봇 프로그램 번호
+    aRobotProgPerModel[1] := 101;
+    aRobotProgPerModel[2] := 102;
+    aRobotProgPerModel[3] := 103;
+    
+    sStatusMsg := 'CELL INITIALIZED';
+END_IF;
+
+// =================================================================
+// 1. 안전 시스템 갱신
+// =================================================================
+stSafety.bEstop_Panel  := bEstop_Panel;
+stSafety.bEstop_Robot1 := bEstop_Robot1;
+stSafety.bEstop_Robot2 := bEstop_Robot2;
+stSafety.bEstop_Field  := bEstop_Field;
+stSafety.bDoor_Front   := bDoor_Front;
+stSafety.bDoor_Rear    := bDoor_Rear;
+stSafety.bLightCurtain := bLightCurtain;
+stSafety.bSafetyRelay  := bSafetyRelay;
+stSafety.bHydPressure  := bHydPressure;
+stSafety.bAirPressure  := bAirPressure;
+stSafety.bMuteKeySwitch := bMuteKeySwitch;
+stSafety.bEnableSwitch := bEnableSwitch;
+
+bSafetyOK := "FC_SafetyCheck"(stSafety := stSafety, iMode := iMode);
+stSafety.bSafetyOK := bSafetyOK;
+
+// 비상정지 감지
+IF NOT (bEstop_Panel AND bEstop_Robot1 AND bEstop_Robot2 AND bEstop_Field) THEN
+    stSafety.bEstopActive := TRUE;
+    
+    IF iState &lt;&gt; 999 AND iState &lt;&gt; 0 THEN
+        // 로봇 긴급 정지
+        bR1_AbortCmd := TRUE;
+        bR2_AbortCmd := TRUE;
+        bR1_EntryPermit := FALSE;
+        bR2_EntryPermit := FALSE;
+        
+        // 클램프 유지 (안전)
+        bTT_RotateCmd := FALSE;
+        bTT_ServoEnable := FALSE;
+        
+        iState := 999;     // ST_ESTOP
+        sAlarmMsg := 'EMERGENCY STOP ACTIVATED';
+        iAlarmCode := 1;
+        bCellFault := TRUE;
+    END_IF;
+ELSE
+    stSafety.bEstopActive := FALSE;
+END_IF;
+
+// 안전 상태 변화 감지 (운전 중 안전 이상)
+IF bSafetyWasOK AND NOT bSafetyOK AND iState &gt; 30 AND iState &lt; 900 THEN
+    bR1_AbortCmd := TRUE;
+    bR2_AbortCmd := TRUE;
+    bR1_EntryPermit := FALSE;
+    bR2_EntryPermit := FALSE;
+    iState := 900;          // ST_FAULT
+    sAlarmMsg := 'SAFETY INTERLOCK TRIPPED';
+    iAlarmCode := 2;
+    bCellFault := TRUE;
+END_IF;
+bSafetyWasOK := bSafetyOK;
+
+// 도어 잠금 제어
+IF bCycleActive OR stRobot1.bInCell OR stRobot2.bInCell THEN
+    bDoorLock := TRUE;
+    stSafety.bDoorLock := TRUE;
+ELSE
+    bDoorLock := FALSE;
+    stSafety.bDoorLock := FALSE;
+END_IF;
+
+// =================================================================
+// 2. 로봇 인터페이스 갱신
+// =================================================================
+stRobot1.bReady     := bR1_Ready;
+stRobot1.bBusy      := bR1_Busy;
+stRobot1.bComplete  := bR1_Complete;
+stRobot1.bAtHome    := bR1_AtHome;
+stRobot1.bInCell    := bR1_InCell;
+stRobot1.bFault     := bR1_Fault;
+stRobot1.bServoOn   := bR1_ServoOn;
+stRobot1.iWeldCount := iR1_WeldCount;
+stRobot1.rCycleTime := rR1_CycleTime;
+
+stRobot2.bReady     := bR2_Ready;
+stRobot2.bBusy      := bR2_Busy;
+stRobot2.bComplete  := bR2_Complete;
+stRobot2.bAtHome    := bR2_AtHome;
+stRobot2.bInCell    := bR2_InCell;
+stRobot2.bFault     := bR2_Fault;
+stRobot2.bServoOn   := bR2_ServoOn;
+
+// 로봇 이상 감지
+IF bR1_Fault AND iState &gt; 30 AND iState &lt; 900 THEN
+    iState := 900;
+    sAlarmMsg := 'ROBOT 1 FAULT';
+    iAlarmCode := 10;
+    bCellFault := TRUE;
+END_IF;
+
+IF bR2_Fault AND iState &gt; 30 AND iState &lt; 900 THEN
+    iState := 900;
+    sAlarmMsg := 'ROBOT 2 FAULT';
+    iAlarmCode := 11;
+    bCellFault := TRUE;
+END_IF;
+
+// =================================================================
+// 3. 클램프 제어 갱신
+// =================================================================
+// 센서 데이터 매핑
+fbClamp1.stClamp.bSensorOpen   := aCL_SensorOpen[1];
+fbClamp1.stClamp.bSensorClosed := aCL_SensorClosed[1];
+fbClamp1.stClamp.bPressureOK   := aCL_PressureOK[1];
+
+fbClamp2.stClamp.bSensorOpen   := aCL_SensorOpen[2];
+fbClamp2.stClamp.bSensorClosed := aCL_SensorClosed[2];
+fbClamp2.stClamp.bPressureOK   := aCL_PressureOK[2];
+
+fbClamp3.stClamp.bSensorOpen   := aCL_SensorOpen[3];
+fbClamp3.stClamp.bSensorClosed := aCL_SensorClosed[3];
+fbClamp3.stClamp.bPressureOK   := aCL_PressureOK[3];
+
+fbClamp4.stClamp.bSensorOpen   := aCL_SensorOpen[4];
+fbClamp4.stClamp.bSensorClosed := aCL_SensorClosed[4];
+fbClamp4.stClamp.bPressureOK   := aCL_PressureOK[4];
+
+// 클램프 출력 매핑
+aCL_SolClose[1] := fbClamp1.stClamp.bSolClose;
+aCL_SolOpen[1]  := fbClamp1.stClamp.bSolOpen;
+aCL_SolClose[2] := fbClamp2.stClamp.bSolClose;
+aCL_SolOpen[2]  := fbClamp2.stClamp.bSolOpen;
+aCL_SolClose[3] := fbClamp3.stClamp.bSolClose;
+aCL_SolOpen[3]  := fbClamp3.stClamp.bSolOpen;
+aCL_SolClose[4] := fbClamp4.stClamp.bSolClose;
+aCL_SolOpen[4]  := fbClamp4.stClamp.bSolOpen;
+
+// 클램프 종합 상태
+bAllClamped := (fbClamp1.stClamp.eState = 2) 
+           AND (fbClamp2.stClamp.eState = 2)
+           AND (fbClamp3.stClamp.eState = 2)
+           AND (fbClamp4.stClamp.eState = 2);
+
+bAllUnclamped := (fbClamp1.stClamp.eState = 0)
+            AND (fbClamp2.stClamp.eState = 0)
+            AND (fbClamp3.stClamp.eState = 0)
+            AND (fbClamp4.stClamp.eState = 0);
+
+bClampFault := fbClamp1.stClamp.bFault 
+            OR fbClamp2.stClamp.bFault
+            OR fbClamp3.stClamp.bFault
+            OR fbClamp4.stClamp.bFault;
+
+IF bClampFault AND iState &gt; 30 AND iState &lt; 900 THEN
+    iState := 900;
+    sAlarmMsg := 'CLAMP FAULT DETECTED';
+    iAlarmCode := 20;
+    bCellFault := TRUE;
+END_IF;
+
+// =================================================================
+// 4. 턴테이블 갱신
+// =================================================================
+stTurntable.bAtPos_A     := bTT_AtPosA;
+stTurntable.bAtPos_B     := bTT_AtPosB;
+stTurntable.bPartPresent_A := bTT_PartA;
+stTurntable.bPartPresent_B := bTT_PartB;
+stTurntable.bMotorFault  := bTT_MotorFault;
+
+IF bTT_AtPosA THEN
+    stTurntable.iPosition := 0;
+ELSIF bTT_AtPosB THEN
+    stTurntable.iPosition := 1;
+END_IF;
+
+bTT_RotateCmd   := stTurntable.bRotateCmd;
+bTT_ServoEnable := stTurntable.bServoEnable;
+
+IF bTT_MotorFault AND iState &gt; 30 AND iState &lt; 900 THEN
+    iState := 900;
+    sAlarmMsg := 'TURNTABLE MOTOR FAULT';
+    iAlarmCode := 30;
+    bCellFault := TRUE;
+END_IF;
+
+// =================================================================
+// 5. 메인 시퀀스
+// =================================================================
+iStateOld := iState;
+
+// 스텝 타임아웃 감시 (30초)
+IF iState &gt; 30 AND iState &lt; 900 THEN
+    tStepTimeout(IN := (iState = iStateOld), PT := C_STEP_TIMEOUT);
+    IF tStepTimeout.Q THEN
+        iState := 900;
+        sAlarmMsg := 'STEP TIMEOUT';
+        iAlarmCode := 50;
+        bCellFault := TRUE;
+        tStepTimeout(IN := FALSE);
+    END_IF;
+ELSE
+    tStepTimeout(IN := FALSE);
+END_IF;
+
+CASE iState OF
+    
+    // ─── IDLE ─────────────────────────────────────────────
+    0:  // ST_IDLE
+        bCycleActive := FALSE;
+        bCellRunning := FALSE;
+        sStatusMsg := 'IDLE - PRESS CYCLE START';
+        
+        // 속도 오버라이드 반영
+        rR1_SpeedOvr := rSpeedOverride;
+        rR2_SpeedOvr := rSpeedOverride;
+        
+        IF bCycleStart AND bSafetyOK AND iMode = 2 THEN  // MODE_AUTO
+            iState := 10;       // ST_INIT
+        ELSIF bHomeRequest THEN
+            bR1_HomeCmd := TRUE;
+            bR2_HomeCmd := TRUE;
+            iState := 20;       // ST_HOME_CHECK
+        END_IF;
+    
+    // ─── INIT ─────────────────────────────────────────────
+    10: // ST_INIT
+        sStatusMsg := 'INITIALIZING...';
+        bCellRunning := TRUE;
+        bCycleActive := TRUE;
+        
+        // 프로그램 번호 설정
+        IF iProgramSelect &gt;= 1 AND iProgramSelect &lt;= 10 THEN
+            iR1_ProgramNo := aRobotProgPerModel[iProgramSelect];
+            iR2_ProgramNo := aRobotProgPerModel[iProgramSelect];
+            iWeldTotal := aWeldPointsPerModel[iProgramSelect];
+        ELSE
+            iR1_ProgramNo := 101;     // 기본 프로그램
+            iR2_ProgramNo := 101;
+            iWeldTotal := 24;
+        END_IF;
+        
+        iWeldDone := 0;
+        iWeldNGCount := 0;
+        iWeldLogPtr := 1;
+        bWeldNGDetected := FALSE;
+        bQualityStop := FALSE;
+        
+        // 턴테이블 서보 활성화
+        stTurntable.bServoEnable := TRUE;
+        
+        iState := 20;
+    
+    // ─── HOME CHECK ───────────────────────────────────────
+    20: // ST_HOME_CHECK
+        sStatusMsg := 'CHECKING HOME POSITION';
+        
+        bRobotClear := stRobot1.bAtHome AND stRobot2.bAtHome 
+                       AND NOT stRobot1.bInCell AND NOT stRobot2.bInCell;
+        
+        IF bRobotClear AND bAllUnclamped THEN
+            iState := 30;
+            bR1_HomeCmd := FALSE;
+            bR2_HomeCmd := FALSE;
+        END_IF;
+    
+    // ─── READY ────────────────────────────────────────────
+    30: // ST_READY
+        sStatusMsg := 'READY';
+        bCellReady := TRUE;
+        
+        IF bCycleActive AND bSafetyOK THEN
+            iState := 40;
+            bCellReady := FALSE;
+        END_IF;
+    
+    // ─── TURNTABLE ROTATE ─────────────────────────────────
+    40: // ST_TURNTABLE
+        sStatusMsg := 'TURNTABLE ROTATING';
+        
+        // 로봇이 셀 밖에 있는지 확인
+        IF NOT stRobot1.bInCell AND NOT stRobot2.bInCell THEN
+            stTurntable.bRotateCmd := TRUE;
+            
+            tTTRotateTimeout(IN := TRUE, PT := C_TT_TIMEOUT);
+            
+            // 회전 완료 확인
+            IF stTurntable.bAtPos_A OR stTurntable.bAtPos_B THEN
+                IF NOT stTurntable.bRotating THEN
+                    stTurntable.bRotateCmd := FALSE;
+                    stTurntable.iRotateCount := stTurntable.iRotateCount + 1;
+                    tTTRotateTimeout(IN := FALSE);
+                    iState := 50;
+                END_IF;
+            END_IF;
+            
+            // 타임아웃
+            IF tTTRotateTimeout.Q THEN
+                stTurntable.bRotateCmd := FALSE;
+                tTTRotateTimeout(IN := FALSE);
+                iState := 900;
+                sAlarmMsg := 'TURNTABLE ROTATE TIMEOUT';
+                iAlarmCode := 31;
+                bCellFault := TRUE;
+            END_IF;
+        END_IF;
+    
+    // ─── PART CHECK ───────────────────────────────────────
+    50: // ST_PART_CHECK
+        sStatusMsg := 'CHECKING PART';
+        
+        tPartCheckDelay(IN := TRUE, PT := C_PART_SETTLE);
+        
+        IF tPartCheckDelay.Q THEN
+            tPartCheckDelay(IN := FALSE);
+            
+            // 현재 위치의 파트 확인
+            IF stTurntable.iPosition = 0 THEN
+                bPartReady := stTurntable.bPartPresent_A;
+            ELSE
+                bPartReady := stTurntable.bPartPresent_B;
+            END_IF;
+            
+            IF bPartReady THEN
+                iState := 60;       // 클램프
+            ELSE
+                sStatusMsg := 'NO PART - WAITING';
+                // 자동 모드에서는 대기, 차기 사이클에서 재시도
+                IF bCycleStop THEN
+                    iState := 0;
+                    bCycleActive := FALSE;
+                END_IF;
+            END_IF;
+        END_IF;
+    
+    // ─── CLAMP ────────────────────────────────────────────
+    60: // ST_CLAMP
+        sStatusMsg := 'CLAMPING';
+        
+        // 4개 클램프 동시 닫힘 명령
+        fbClamp1(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        fbClamp2(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        fbClamp3(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        fbClamp4(bCmdClose := TRUE, bCmdOpen := FALSE, bReset := FALSE);
+        
+        IF bAllClamped THEN
+            iState := 65;
+        END_IF;
+    
+    // ─── CLAMP VERIFY ─────────────────────────────────────
+    65: // ST_CLAMP_VERIFY
+        sStatusMsg := 'VERIFYING CLAMPS';
+        
+        // 모든 클램프 압력/위치 재확인
+        IF bAllClamped AND aCL_PressureOK[1] AND aCL_PressureOK[2] 
+           AND aCL_PressureOK[3] AND aCL_PressureOK[4] THEN
+            iState := 70;
+        ELSE
+            iState := 900;
+            sAlarmMsg := 'CLAMP VERIFY FAILED';
+            iAlarmCode := 21;
+            bCellFault := TRUE;
+        END_IF;
+    
+    // ─── ROBOT ENTER ──────────────────────────────────────
+    70: // ST_ROBOT_ENTER
+        sStatusMsg := 'ROBOT ENTERING';
+        
+        // 도어 잠금 확인 후 진입 허가
+        IF bDoorLock THEN
+            bR1_EntryPermit := TRUE;
+            bR1_StartCmd    := TRUE;
+            rR1_SpeedOvr    := rSpeedOverride;
+            
+            // R2도 동시 진입 (핸들링)
+            IF stRobot2.bReady AND stRobot2.bServoOn THEN
+                bR2_EntryPermit := TRUE;
+                bR2_StartCmd    := TRUE;
+                rR2_SpeedOvr    := rSpeedOverride;
+            END_IF;
+            
+            // R1이 작업 위치 도달
+            IF stRobot1.bBusy OR stRobot1.bInCell THEN
+                bR1_StartCmd := FALSE;
+                bR2_StartCmd := FALSE;
+                iState := 80;
+            END_IF;
+        END_IF;
+    
+    // ─── WELDING ──────────────────────────────────────────
+    80: // ST_WELDING
+        sStatusMsg := 'WELDING IN PROGRESS';
+        
+        // 용접 데이터 수신 및 품질 검사
+        IF bWeldDataReady THEN
+            // 용접 로그 기록
+            IF iWeldLogPtr &lt;= 50 THEN
+                aWeldLog[iWeldLogPtr] := stWeldCurrent;
+                
+                // 품질 검사
+                aWeldLog[iWeldLogPtr].bResult := "FC_WeldQualityCheck"(
+                    stWeld      := stWeldCurrent,
+                    rCurrentMin := C_WELD_CURRENT_MIN,
+                    rCurrentMax := C_WELD_CURRENT_MAX,
+                    rForceMin   := C_WELD_FORCE_MIN,
+                    rForceMax   := C_WELD_FORCE_MAX,
+                    rTimeMin    := C_WELD_TIME_MIN,
+                    rTimeMax    := C_WELD_TIME_MAX
+                );
+                
+                IF aWeldLog[iWeldLogPtr].bResult THEN
+                    aWeldLog[iWeldLogPtr].sResult := 'OK';
+                    iConsecutiveNG := 0;
+                ELSE
+                    aWeldLog[iWeldLogPtr].sResult := 'NG';
+                    iWeldNGCount := iWeldNGCount + 1;
+                    iConsecutiveNG := iConsecutiveNG + 1;
+                    bWeldNGDetected := TRUE;
+                    
+                    // 연속 NG 3회 → 품질 정지
+                    IF iConsecutiveNG &gt;= C_MAX_CONSEC_NG THEN
+                        bQualityStop := TRUE;
+                        iState := 900;
+                        sAlarmMsg := 'QUALITY STOP - 3 CONSECUTIVE NG';
+                        iAlarmCode := 40;
+                        bCellFault := TRUE;
+                    END_IF;
+                END_IF;
+                
+                iWeldLogPtr := iWeldLogPtr + 1;
+                iWeldDone := iWeldDone + 1;
+            END_IF;
+        END_IF;
+        
+        // R1 용접 완료
+        IF stRobot1.bComplete THEN
+            iState := 85;
+        END_IF;
+    
+    // ─── WELD CHECK ───────────────────────────────────────
+    85: // ST_WELD_CHECK
+        sStatusMsg := 'CHECKING WELD RESULT';
+        
+        tWeldSettleTime(IN := TRUE, PT := C_WELD_SETTLE);
+        
+        IF tWeldSettleTime.Q THEN
+            tWeldSettleTime(IN := FALSE);
+            
+            // 최종 품질 판정
+            IF iWeldNGCount = 0 THEN
+                stProduction.diGoodParts := stProduction.diGoodParts + 1;
+            ELSE
+                stProduction.diNGParts := stProduction.diNGParts + 1;
+            END_IF;
+            stProduction.diTotalParts := stProduction.diTotalParts + 1;
+            stProduction.diShiftCount := stProduction.diShiftCount + 1;
+            
+            iState := 90;
+        END_IF;
+    
+    // ─── ROBOT EXIT ───────────────────────────────────────
+    90: // ST_ROBOT_EXIT
+        sStatusMsg := 'ROBOTS EXITING';
+        
+        // 로봇 복귀 신호
+        bR1_StartCmd    := FALSE;
+        bR2_StartCmd    := FALSE;
+        bR1_EntryPermit := FALSE;
+        bR2_EntryPermit := FALSE;
+        bR1_HomeCmd     := TRUE;
+        bR2_HomeCmd     := TRUE;
+        
+        // 로봇이 셀 밖으로 나갔는지 확인
+        IF NOT stRobot1.bInCell AND NOT stRobot2.bInCell 
+           AND stRobot1.bAtHome AND stRobot2.bAtHome THEN
+            bR1_HomeCmd := FALSE;
+            bR2_HomeCmd := FALSE;
+            iState := 100;
+        END_IF;
+    
+    // ─── UNCLAMP ──────────────────────────────────────────
+    100: // ST_UNCLAMP
+        sStatusMsg := 'UNCLAMPING';
+        
+        fbClamp1(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        fbClamp2(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        fbClamp3(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        fbClamp4(bCmdClose := FALSE, bCmdOpen := TRUE, bReset := FALSE);
+        
+        IF bAllUnclamped THEN
+            iState := 110;
+        END_IF;
+    
+    // ─── PART OUT ─────────────────────────────────────────
+    110: // ST_PART_OUT
+        sStatusMsg := 'PART EXCHANGE';
+        
+        // 사이클 타임 기록
+        rLastCycleTime := stProduction.rCycleTimeCur;
+        stProduction.rCycleTimeCur := rR1_CycleTime;
+        
+        // 사이클 타임 최소/최대 갱신
+        IF stProduction.rCycleTimeCur &gt; 0.0 THEN
+            IF stProduction.rCycleTimeMin = 0.0 OR 
+               stProduction.rCycleTimeCur &lt; stProduction.rCycleTimeMin THEN
+                stProduction.rCycleTimeMin := stProduction.rCycleTimeCur;
+            END_IF;
+            IF stProduction.rCycleTimeCur &gt; stProduction.rCycleTimeMax THEN
+                stProduction.rCycleTimeMax := stProduction.rCycleTimeCur;
+            END_IF;
+            
+            // 이동 평균
+            rCycleTimeAccum := rCycleTimeAccum + stProduction.rCycleTimeCur;
+            diCycleCount := diCycleCount + 1;
+            stProduction.rCycleTime := rCycleTimeAccum / DINT_TO_REAL(diCycleCount);
+        END_IF;
+        
+        iState := 120;
+    
+    // ─── CYCLE END ────────────────────────────────────────
+    120: // ST_CYCLE_END
+        sStatusMsg := 'CYCLE COMPLETE';
+        
+        // OEE 계산
+        rTempOEE := "FC_CalcOEE"(
+            stProd          := stProduction,
+            rIdealCycleTime := 45.0,
+            diPlannedTime   := 28800
+        );
+        
+        // 계속 운전 또는 정지
+        IF bCycleStop THEN
+            iState := 0;
+            bCycleActive := FALSE;
+        ELSIF bSafetyOK AND NOT bQualityStop THEN
+            // 다음 사이클
+            iState := 40;       // 턴테이블부터 재시작
+            iWeldDone := 0;
+            iWeldNGCount := 0;
+            iWeldLogPtr := 1;
+            bWeldNGDetected := FALSE;
+            iConsecutiveNG := 0;
+        END_IF;
+    
+    // ─── FAULT ────────────────────────────────────────────
+    900: // ST_FAULT
+        bCellFault  := TRUE;
+        bCellRunning := FALSE;
+        
+        // 경고등 점멸
+        tFaultBlinkTimer(IN := NOT tFaultBlinkTimer.Q, PT := T#500ms);
+        
+        // 로봇 정지
+        bR1_AbortCmd := TRUE;
+        bR2_AbortCmd := TRUE;
+        bR1_EntryPermit := FALSE;
+        bR2_EntryPermit := FALSE;
+        
+        // 리셋 처리
+        IF bReset AND bSafetyOK THEN
+            bCellFault := FALSE;
+            bR1_AbortCmd := FALSE;
+            bR2_AbortCmd := FALSE;
+            
+            // 클램프 리셋
+            fbClamp1(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            fbClamp2(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            fbClamp3(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            fbClamp4(bCmdClose := FALSE, bCmdOpen := FALSE, bReset := TRUE);
+            
+            bQualityStop := FALSE;
+            iConsecutiveNG := 0;
+            iState := 0;
+            sAlarmMsg := '';
+            iAlarmCode := 0;
+            sStatusMsg := 'FAULT RESET - RETURN TO IDLE';
+        END_IF;
+    
+    // ─── E-STOP ───────────────────────────────────────────
+    999: // ST_ESTOP
+        bCellFault  := TRUE;
+        bCellRunning := FALSE;
+        sStatusMsg  := 'EMERGENCY STOP';
+        
+        // 모든 출력 안전 상태
+        bR1_StartCmd    := FALSE;
+        bR1_EntryPermit := FALSE;
+        bR2_StartCmd    := FALSE;
+        bR2_EntryPermit := FALSE;
+        stTurntable.bRotateCmd   := FALSE;
+        stTurntable.bServoEnable := FALSE;
+        
+        // E-STOP 해제 + 리셋
+        IF NOT stSafety.bEstopActive AND bReset THEN
+            bR1_AbortCmd := FALSE;
+            bR2_AbortCmd := FALSE;
+            iState := 0;
+            bCellFault := FALSE;
+            sAlarmMsg := '';
+            iAlarmCode := 0;
+            sStatusMsg := 'E-STOP CLEARED';
+        END_IF;
+        
+END_CASE;
+
+// =================================================================
+// 6. 출력 상태 갱신
+// =================================================================
+iCellState := iState;
+iCellMode  := iMode;
+
+// 교대 리셋
+IF bShiftReset THEN
+    stProduction.diShiftCount := 0;
+END_IF;</xhtml:xhtml>
+          </ST>
+        </body>
+      </pou>
+    </pous>
+  </types>
+  <instances>
+    <configurations>
+      <configuration name="MainConfiguration">
+        <resource name="MainResource">
+          <task name="MainTask" interval="T#10ms" priority="0">
+            <pouInstance name="FB_ClampControl_Instance" typeName="FB_ClampControl"/>
+            <pouInstance name="FC_SafetyCheck_Instance" typeName="FC_SafetyCheck"/>
+            <pouInstance name="FC_WeldQualityCheck_Instance" typeName="FC_WeldQualityCheck"/>
+            <pouInstance name="FC_CalcOEE_Instance" typeName="FC_CalcOEE"/>
+            <pouInstance name="FB_WeldCell_Main_Instance" typeName="FB_WeldCell_Main"/>
+          </task>
+        </resource>
+      </configuration>
+    </configurations>
+  </instances>
+</project>

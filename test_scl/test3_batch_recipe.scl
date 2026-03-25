@@ -1,0 +1,248 @@
+// =============================================================================
+// 테스트 3: 레시피 관리 시스템 (식품/제약 배치 공정)
+// 실무 특성: DATA_BLOCK, STRUCT 중첩, 다차원 의미의 ARRAY, STRING 활용
+// =============================================================================
+
+TYPE "UDT_Ingredient"
+STRUCT
+    sName           : STRING[40];   // 원료명
+    rTargetWeight   : REAL;         // 목표 중량 [kg]
+    rActualWeight   : REAL;         // 실제 중량 [kg]
+    rTolerance      : REAL;         // 허용 오차 [%]
+    bDosed          : BOOL;         // 투입 완료
+    iValveNo        : INT;          // 밸브 번호
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_Recipe"
+STRUCT
+    sRecipeName     : STRING[64];   // 레시피명
+    iRecipeID       : INT;          // 레시피 번호
+    iNumIngredients : INT;          // 원료 수
+    aIngredients    : ARRAY[1..8] OF UDT_Ingredient;  // 최대 8종 원료
+    rMixTime        : REAL;         // 교반 시간 [초]
+    rMixSpeed       : REAL;         // 교반 속도 [RPM]
+    rTargetTemp     : REAL;         // 목표 온도 [°C]
+    bApproved       : BOOL;         // 승인 여부
+END_STRUCT;
+END_TYPE
+
+TYPE "E_BatchState"
+    (BATCH_IDLE     := 0,
+     BATCH_LOADING  := 10,
+     BATCH_DOSING   := 20,
+     BATCH_MIXING   := 30,
+     BATCH_HEATING  := 40,
+     BATCH_HOLDING  := 50,
+     BATCH_DISCHARGE := 60,
+     BATCH_COMPLETE := 70,
+     BATCH_FAULT    := 99);
+END_TYPE
+
+DATA_BLOCK "DB_RecipeStore"
+VAR
+    aRecipes        : ARRAY[1..20] OF UDT_Recipe;  // 최대 20개 레시피 저장
+    iActiveRecipe   : INT;
+    iTotalBatches   : DINT;
+    sLastOperator   : STRING[32];
+END_VAR
+BEGIN
+    // 초기값은 HMI에서 설정
+END_DATA_BLOCK
+
+FUNCTION_BLOCK "FB_BatchController"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    bStartBatch     : BOOL;         // 배치 시작
+    bStopBatch      : BOOL;         // 배치 중지
+    bAbortBatch     : BOOL;         // 배치 취소
+    iRecipeSelect   : INT;          // 선택 레시피 번호
+    rActualTemp     : REAL;         // 현재 탱크 온도 [°C]
+    rActualWeight   : REAL;         // 현재 탱크 중량 [kg]
+END_VAR
+
+VAR_OUTPUT
+    eBatchState     : INT;          // 현재 배치 상태
+    bMixerOn        : BOOL;         // 교반기 ON
+    rMixerSpeed     : REAL;         // 교반기 속도 [RPM]
+    bHeaterOn       : BOOL;         // 히터 ON
+    bDischargeValve : BOOL;         // 배출 밸브
+    aValveCmd       : ARRAY[1..8] OF BOOL;   // 원료 밸브 명령
+    rBatchProgress  : REAL;         // 진행률 [%]
+    sStatusMsg      : STRING[80];   // 상태 메시지
+    iBatchID        : DINT;         // 현재 배치 번호
+END_VAR
+
+VAR
+    stCurrentRecipe : UDT_Recipe;   // 현재 실행 레시피 복사본
+    iStep           : INT;
+    iDosingIdx      : INT;          // 현재 투입 중인 원료 인덱스
+    tMixTimer       : TON;
+    tHoldTimer      : TON;
+    tDosingTimeout  : TON;
+    rStartWeight    : REAL;         // 투입 시작 중량
+    bFirstScan      : BOOL := TRUE;
+    diBatchCounter  : DINT;
+    
+    // 이력 기록
+    aStepLog        : ARRAY[1..100] OF STRING[40];
+    iLogIndex       : INT;
+END_VAR
+
+VAR_TEMP
+    i               : INT;
+    rDosed          : REAL;
+    rTarget         : REAL;
+    bDosingDone     : BOOL;
+END_VAR
+
+BEGIN
+
+// === 첫 스캔 초기화 ===
+IF bFirstScan THEN
+    iStep := 0;
+    bFirstScan := FALSE;
+    sStatusMsg := 'SYSTEM READY';
+END_IF;
+
+// === 배치 취소 ===
+IF bAbortBatch THEN
+    bMixerOn        := FALSE;
+    bHeaterOn       := FALSE;
+    bDischargeValve := FALSE;
+    FOR i := 1 TO 8 DO
+        aValveCmd[i] := FALSE;
+    END_FOR;
+    iStep      := 0;
+    eBatchState := 0;   // IDLE
+    sStatusMsg := 'BATCH ABORTED';
+    RETURN;
+END_IF;
+
+// === 메인 배치 시퀀스 ===
+CASE iStep OF
+
+    // ---- 대기 ----
+    0:
+        eBatchState := 0;
+        rBatchProgress := 0.0;
+        
+        IF bStartBatch AND iRecipeSelect >= 1 AND iRecipeSelect <= 20 THEN
+            // 레시피 로드 (DB에서 복사)
+            // stCurrentRecipe := DB_RecipeStore.aRecipes[iRecipeSelect];
+            diBatchCounter := diBatchCounter + 1;
+            iBatchID       := diBatchCounter;
+            iDosingIdx     := 1;
+            sStatusMsg     := 'BATCH STARTED';
+            iStep          := 10;
+        END_IF;
+    
+    // ---- 원료 투입 준비 ----
+    10:
+        eBatchState := 20;  // DOSING
+        
+        IF iDosingIdx > stCurrentRecipe.iNumIngredients THEN
+            // 모든 원료 투입 완료 → 교반으로
+            iStep := 30;
+        ELSE
+            rStartWeight := rActualWeight;
+            rTarget := stCurrentRecipe.aIngredients[iDosingIdx].rTargetWeight;
+            aValveCmd[stCurrentRecipe.aIngredients[iDosingIdx].iValveNo] := TRUE;
+            tDosingTimeout(IN := FALSE);
+            sStatusMsg := 'DOSING INGREDIENT';
+            iStep := 20;
+        END_IF;
+    
+    // ---- 원료 투입 중 ----
+    20:
+        rDosed := rActualWeight - rStartWeight;
+        rTarget := stCurrentRecipe.aIngredients[iDosingIdx].rTargetWeight;
+        
+        // 투입 진행률 갱신
+        IF stCurrentRecipe.iNumIngredients > 0 THEN
+            rBatchProgress := INT_TO_REAL(iDosingIdx - 1) / 
+                              INT_TO_REAL(stCurrentRecipe.iNumIngredients) * 50.0;
+        END_IF;
+        
+        // 목표 중량 도달 확인
+        IF rDosed >= rTarget THEN
+            aValveCmd[stCurrentRecipe.aIngredients[iDosingIdx].iValveNo] := FALSE;
+            stCurrentRecipe.aIngredients[iDosingIdx].rActualWeight := rDosed;
+            stCurrentRecipe.aIngredients[iDosingIdx].bDosed := TRUE;
+            iDosingIdx := iDosingIdx + 1;
+            iStep := 10;    // 다음 원료
+        END_IF;
+        
+        // 타임아웃
+        tDosingTimeout(IN := TRUE, PT := T#60s);
+        IF tDosingTimeout.Q THEN
+            FOR i := 1 TO 8 DO aValveCmd[i] := FALSE; END_FOR;
+            eBatchState := 99;
+            sStatusMsg := 'DOSING TIMEOUT';
+            iStep := 0;
+        END_IF;
+    
+    // ---- 교반 ----
+    30:
+        eBatchState := 30;  // MIXING
+        bMixerOn    := TRUE;
+        rMixerSpeed := stCurrentRecipe.rMixSpeed;
+        rBatchProgress := 60.0;
+        sStatusMsg  := 'MIXING';
+        
+        tMixTimer(IN := TRUE, 
+                   PT := REAL_TO_TIME(stCurrentRecipe.rMixTime * 1000.0));
+        
+        IF tMixTimer.Q THEN
+            tMixTimer(IN := FALSE);
+            iStep := 40;
+        END_IF;
+    
+    // ---- 가열 ----
+    40:
+        eBatchState := 40;  // HEATING
+        bHeaterOn   := TRUE;
+        rBatchProgress := 75.0;
+        sStatusMsg  := 'HEATING TO TARGET TEMP';
+        
+        IF rActualTemp >= stCurrentRecipe.rTargetTemp THEN
+            bHeaterOn := FALSE;
+            iStep := 50;
+        END_IF;
+    
+    // ---- 유지 (Hold) ----
+    50:
+        eBatchState := 50;
+        rBatchProgress := 85.0;
+        sStatusMsg := 'HOLDING';
+        
+        tHoldTimer(IN := TRUE, PT := T#30s);
+        IF tHoldTimer.Q THEN
+            tHoldTimer(IN := FALSE);
+            bMixerOn := FALSE;
+            iStep := 60;
+        END_IF;
+    
+    // ---- 배출 ----
+    60:
+        eBatchState := 60;
+        bDischargeValve := TRUE;
+        rBatchProgress := 95.0;
+        sStatusMsg := 'DISCHARGING';
+        
+        IF rActualWeight < 1.0 THEN   // 거의 비었으면
+            bDischargeValve := FALSE;
+            iStep := 70;
+        END_IF;
+    
+    // ---- 완료 ----
+    70:
+        eBatchState := 70;
+        rBatchProgress := 100.0;
+        sStatusMsg := 'BATCH COMPLETE';
+        iStep := 0;
+    
+END_CASE;
+
+END_FUNCTION_BLOCK

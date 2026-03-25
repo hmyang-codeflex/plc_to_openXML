@@ -1,0 +1,250 @@
+// =============================================================================
+// 테스트 5: 스마트 팩토리 에너지 관리 (전력 모니터링 + 부하 차단)
+// 실무 특성: PROGRAM (POU 타입), 통신 데이터 구조, 비트 연산, WHILE 루프
+//            Modbus 레지스터 매핑, 다중 FUNCTION_BLOCK 호출
+// =============================================================================
+
+TYPE "UDT_PowerMeter"
+STRUCT
+    // Modbus 읽기 값
+    rVoltage_L1     : REAL;     // R상 전압 [V]
+    rVoltage_L2     : REAL;     // S상 전압 [V]
+    rVoltage_L3     : REAL;     // T상 전압 [V]
+    rCurrent_L1     : REAL;     // R상 전류 [A]
+    rCurrent_L2     : REAL;     // S상 전류 [A]
+    rCurrent_L3     : REAL;     // T상 전류 [A]
+    rActivePower    : REAL;     // 유효전력 [kW]
+    rReactivePower  : REAL;     // 무효전력 [kVAR]
+    rPowerFactor    : REAL;     // 역률
+    rFrequency      : REAL;     // 주파수 [Hz]
+    rEnergy         : REAL;     // 누적 전력량 [kWh]
+    bCommOK         : BOOL;     // 통신 상태
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_LoadGroup"
+STRUCT
+    sName           : STRING[24];    // 부하 그룹명
+    rRatedPower     : REAL;          // 정격 전력 [kW]
+    rCurrentPower   : REAL;          // 현재 전력 [kW]
+    iPriority       : INT;           // 우선순위 (1=필수, 3=차단 가능)
+    bEnabled        : BOOL;          // 급전 상태
+    bShedding       : BOOL;          // 부하 차단 중
+    rEnergyToday    : REAL;          // 금일 사용량 [kWh]
+END_STRUCT;
+END_TYPE
+
+FUNCTION "FC_CalcTotalPower" : REAL
+VAR_INPUT
+    aMeter          : ARRAY[1..4] OF UDT_PowerMeter;
+END_VAR
+VAR_TEMP
+    i               : INT;
+    rSum            : REAL;
+END_VAR
+BEGIN
+    rSum := 0.0;
+    FOR i := 1 TO 4 DO
+        IF aMeter[i].bCommOK THEN
+            rSum := rSum + aMeter[i].rActivePower;
+        END_IF;
+    END_FOR;
+    FC_CalcTotalPower := rSum;
+END_FUNCTION
+
+FUNCTION "FC_CheckPowerQuality" : BOOL
+VAR_INPUT
+    stMeter         : UDT_PowerMeter;
+    rVoltageMin     : REAL;
+    rVoltageMax     : REAL;
+    rFreqMin        : REAL;
+    rFreqMax        : REAL;
+END_VAR
+VAR_TEMP
+    bOK             : BOOL;
+END_VAR
+BEGIN
+    bOK := TRUE;
+    
+    IF stMeter.rVoltage_L1 < rVoltageMin OR stMeter.rVoltage_L1 > rVoltageMax THEN
+        bOK := FALSE;
+    END_IF;
+    IF stMeter.rVoltage_L2 < rVoltageMin OR stMeter.rVoltage_L2 > rVoltageMax THEN
+        bOK := FALSE;
+    END_IF;
+    IF stMeter.rVoltage_L3 < rVoltageMin OR stMeter.rVoltage_L3 > rVoltageMax THEN
+        bOK := FALSE;
+    END_IF;
+    IF stMeter.rFrequency < rFreqMin OR stMeter.rFrequency > rFreqMax THEN
+        bOK := FALSE;
+    END_IF;
+    
+    FC_CheckPowerQuality := bOK;
+END_FUNCTION
+
+// =============================================================================
+// 메인 프로그램 — 에너지 관리
+// =============================================================================
+PROGRAM "PG_EnergyManager"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR
+    // 전력계 데이터 (4대)
+    aMeters          : ARRAY[1..4] OF UDT_PowerMeter;
+    // 부하 그룹 (8개)
+    aLoadGroups      : ARRAY[1..8] OF UDT_LoadGroup;
+    
+    // 수요 관리
+    rTotalPower      : REAL;          // 현재 총 전력 [kW]
+    rDemandLimit     : REAL := 500.0; // 수요 한계 [kW]
+    rDemandWarning   : REAL := 450.0; // 경고 레벨 [kW]
+    rPeakDemand      : REAL;          // 피크 전력 [kW]
+    
+    // 부하 차단 관리
+    bSheddingActive  : BOOL;
+    iShedLevel       : INT;           // 차단 레벨 (0=없음, 1~3)
+    tShedDelay       : TON;
+    tRestoreDelay    : TON;
+    
+    // 전력 품질
+    aPowerQuality    : ARRAY[1..4] OF BOOL;   // 전력 품질 OK 상태
+    bPQAlarm         : BOOL;
+    
+    // 시간 기반 요금
+    iCurrentHour     : INT;
+    rCurrentRate     : REAL;          // 현재 요금 단가 [원/kWh]
+    aPeakHours       : ARRAY[0..23] OF BOOL;  // 피크 시간대 플래그
+    rAccumCost       : REAL;          // 누적 비용 [원]
+    
+    // 로그
+    aPowerLog        : ARRAY[1..1440] OF REAL; // 분 단위 전력 기록 (24시간)
+    iLogPointer      : INT := 1;
+    tLogInterval     : TON;
+    
+    // HMI 인터페이스
+    sAlarmMsg        : STRING[80];
+    iAlarmCount      : INT;
+    rCostToday       : REAL;
+    bManualOverride  : BOOL;
+END_VAR
+
+VAR_TEMP
+    i, j            : INT;
+    rTempPower      : REAL;
+    bNeedShed       : BOOL;
+    rShedAmount     : REAL;
+    rGroupPower     : REAL;
+END_VAR
+
+BEGIN
+
+// =============================================
+// 1. 총 전력 계산
+// =============================================
+rTotalPower := "FC_CalcTotalPower"(aMeter := aMeters);
+
+// 피크 수요 갱신
+IF rTotalPower > rPeakDemand THEN
+    rPeakDemand := rTotalPower;
+END_IF;
+
+// =============================================
+// 2. 전력 품질 검사
+// =============================================
+bPQAlarm := FALSE;
+FOR i := 1 TO 4 DO
+    aPowerQuality[i] := "FC_CheckPowerQuality"(
+        stMeter     := aMeters[i],
+        rVoltageMin := 207.0,     // 220V × 0.94
+        rVoltageMax := 242.0,     // 220V × 1.10
+        rFreqMin    := 59.7,
+        rFreqMax    := 60.3
+    );
+    IF NOT aPowerQuality[i] THEN
+        bPQAlarm := TRUE;
+    END_IF;
+END_FOR;
+
+IF bPQAlarm THEN
+    sAlarmMsg := 'POWER QUALITY ABNORMAL';
+    iAlarmCount := iAlarmCount + 1;
+END_IF;
+
+// =============================================
+// 3. 수요 관리 — 부하 차단 (Load Shedding)
+// =============================================
+IF NOT bManualOverride THEN
+    bNeedShed := (rTotalPower > rDemandLimit);
+    
+    tShedDelay(IN := bNeedShed, PT := T#5s);
+    
+    IF tShedDelay.Q AND NOT bSheddingActive THEN
+        bSheddingActive := TRUE;
+        rShedAmount := rTotalPower - rDemandLimit;
+        
+        // 우선순위 낮은 부하부터 차단 (Priority 3 → 2 → 1)
+        FOR j := 3 TO 1 BY -1 DO
+            FOR i := 1 TO 8 DO
+                IF aLoadGroups[i].iPriority = j AND 
+                   aLoadGroups[i].bEnabled AND
+                   rShedAmount > 0.0 THEN
+                    aLoadGroups[i].bShedding := TRUE;
+                    aLoadGroups[i].bEnabled  := FALSE;
+                    rShedAmount := rShedAmount - aLoadGroups[i].rRatedPower;
+                END_IF;
+            END_FOR;
+        END_FOR;
+        
+        sAlarmMsg := 'LOAD SHEDDING ACTIVE';
+    END_IF;
+    
+    // 부하 복원
+    IF rTotalPower < rDemandWarning AND bSheddingActive THEN
+        tRestoreDelay(IN := TRUE, PT := T#30s);
+        
+        IF tRestoreDelay.Q THEN
+            FOR i := 1 TO 8 DO
+                IF aLoadGroups[i].bShedding THEN
+                    aLoadGroups[i].bShedding := FALSE;
+                    aLoadGroups[i].bEnabled  := TRUE;
+                END_IF;
+            END_FOR;
+            bSheddingActive := FALSE;
+            tRestoreDelay(IN := FALSE);
+            sAlarmMsg := 'LOAD RESTORED';
+        END_IF;
+    ELSE
+        tRestoreDelay(IN := FALSE);
+    END_IF;
+END_IF;
+
+// =============================================
+// 4. 비용 계산
+// =============================================
+// 피크/오프피크 요금
+IF aPeakHours[iCurrentHour] THEN
+    rCurrentRate := 120.5;   // 피크 단가 [원/kWh]
+ELSE
+    rCurrentRate := 65.3;    // 오프피크 단가 [원/kWh]
+END_IF;
+
+// 순시 비용 누적 (0.01초 기준 → 시간당 환산)
+rAccumCost := rAccumCost + (rTotalPower * rCurrentRate / 3600000.0);
+rCostToday := rAccumCost;
+
+// =============================================
+// 5. 전력 로그 기록 (1분 간격)
+// =============================================
+tLogInterval(IN := TRUE, PT := T#1m);
+IF tLogInterval.Q THEN
+    tLogInterval(IN := FALSE);
+    
+    IF iLogPointer <= 1440 THEN
+        aPowerLog[iLogPointer] := rTotalPower;
+        iLogPointer := iLogPointer + 1;
+    ELSE
+        iLogPointer := 1;   // 순환
+    END_IF;
+END_IF;
+
+END_PROGRAM

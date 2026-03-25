@@ -1,0 +1,384 @@
+// =============================================================================
+// 테스트 4: 물류 창고 자동화 — 스태커 크레인 제어 (AS/RS)
+// 실무 특성: 복합 STRUCT, 다중 FB, FOR/WHILE, 복잡한 시퀀스
+// =============================================================================
+
+TYPE "UDT_Position"
+STRUCT
+    iBay        : INT;      // 열 (X축) 1~40
+    iLevel      : INT;      // 단 (Y축) 1~10
+    iDepth      : INT;      // 깊이 (Z축) 1~2 (싱글/더블 딥)
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_CellInfo"
+STRUCT
+    bOccupied   : BOOL;         // 재고 유무
+    sBarcode    : STRING[20];   // 바코드
+    iProductID  : DINT;         // 제품 ID
+    dtStored    : DINT;         // 입고 시간 (Unix timestamp)
+    rWeight     : REAL;         // 중량 [kg]
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_TransportOrder"
+STRUCT
+    iOrderID    : DINT;
+    stSource    : UDT_Position;     // 출발 위치
+    stDest      : UDT_Position;     // 목적 위치
+    bPickup     : BOOL;            // 적재 모드
+    bActive     : BOOL;
+    bComplete   : BOOL;
+    iPriority   : INT;             // 우선순위 (1=최우선)
+END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "FB_StackerCrane"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    // 명령 & 모드
+    bAutoMode       : BOOL;
+    bManualJogX_Pos : BOOL;
+    bManualJogX_Neg : BOOL;
+    bManualJogY_Pos : BOOL;
+    bManualJogY_Neg : BOOL;
+    bManualFork     : BOOL;
+    bReset          : BOOL;
+    
+    // 센서 피드백
+    diEncoderX      : DINT;         // X축 엔코더 [mm]
+    diEncoderY      : DINT;         // Y축 엔코더 [mm]
+    bForkExtended   : BOOL;
+    bForkRetracted  : BOOL;
+    bCargoOnFork    : BOOL;         // 포크 위 화물 감지
+    bXHomeLS        : BOOL;         // X축 원점 리미트
+    bYHomeLS        : BOOL;         // Y축 원점 리미트
+    bXEndLS         : BOOL;         // X축 끝단 리미트
+    bYEndLS         : BOOL;         // Y축 상단 리미트
+END_VAR
+
+VAR_OUTPUT
+    // 액추에이터 명령
+    bMotorX_Fwd     : BOOL;
+    bMotorX_Rev     : BOOL;
+    bMotorY_Up      : BOOL;
+    bMotorY_Down    : BOOL;
+    bForkExtend     : BOOL;
+    bForkRetract    : BOOL;
+    rSpeedX         : REAL;         // X축 속도 [%]
+    rSpeedY         : REAL;         // Y축 속도 [%]
+    
+    // 상태
+    iState          : INT;
+    bBusy           : BOOL;
+    bError          : BOOL;
+    iErrorCode      : INT;
+    sStatusText     : STRING[64];
+    stCurrentPos    : UDT_Position;
+    iCompletedOrders : DINT;
+END_VAR
+
+VAR
+    iStep           : INT;
+    stOrder         : UDT_TransportOrder;  // 현재 주문
+    
+    // 위치 테이블 — 각 셀의 물리 좌표 [mm]
+    aXPositions     : ARRAY[1..40] OF DINT;    // 열별 X 좌표
+    aYPositions     : ARRAY[1..10] OF DINT;    // 단별 Y 좌표
+    
+    // 위치 결정 파라미터
+    diTargetX       : DINT;
+    diTargetY       : DINT;
+    diPosTolerance  : DINT := 5;       // ±5mm 허용
+    
+    // 속도 프로파일
+    rHighSpeed      : REAL := 80.0;
+    rLowSpeed       : REAL := 20.0;
+    diDecelDist     : DINT := 200;     // 감속 시작 거리 [mm]
+    
+    // 타이머
+    tForkTimeout    : TON;
+    tSettleTime     : TON;
+    tErrorDelay     : TON;
+    
+    // 원점복귀
+    bHomed          : BOOL;
+    
+    // 통계
+    diTotalMoves    : DINT;
+    diTotalErrors   : DINT;
+END_VAR
+
+VAR_TEMP
+    diDistX, diDistY : DINT;
+    rCalcSpeed      : REAL;
+    bXInPos, bYInPos : BOOL;
+END_VAR
+
+VAR CONSTANT
+    C_FORK_TIMEOUT  : TIME := T#8s;
+    C_SETTLE_TIME   : TIME := T#500ms;
+    C_MAX_BAY       : INT := 40;
+    C_MAX_LEVEL     : INT := 10;
+END_VAR
+
+BEGIN
+
+// === 리셋 처리 ===
+IF bReset THEN
+    bError := FALSE;
+    iErrorCode := 0;
+    iStep := 0;
+END_IF;
+
+// === 리미트 스위치 보호 ===
+IF bXEndLS AND bMotorX_Fwd THEN
+    bMotorX_Fwd := FALSE;
+    bError := TRUE;
+    iErrorCode := 101;    // X축 오버트래블
+    sStatusText := 'X-AXIS OVERTRAVEL';
+END_IF;
+
+IF bYEndLS AND bMotorY_Up THEN
+    bMotorY_Up := FALSE;
+    bError := TRUE;
+    iErrorCode := 102;
+    sStatusText := 'Y-AXIS OVERTRAVEL';
+END_IF;
+
+IF bError THEN
+    bMotorX_Fwd  := FALSE;
+    bMotorX_Rev  := FALSE;
+    bMotorY_Up   := FALSE;
+    bMotorY_Down := FALSE;
+    bForkExtend  := FALSE;
+    bForkRetract := FALSE;
+    bBusy        := FALSE;
+    RETURN;
+END_IF;
+
+// === 자동 모드 시퀀스 ===
+IF bAutoMode THEN
+    CASE iStep OF
+    
+        // ---- 대기: 주문 확인 ----
+        0:
+            bBusy := FALSE;
+            sStatusText := 'STANDBY';
+            iState := 0;
+            
+            IF stOrder.bActive AND NOT stOrder.bComplete THEN
+                // 목표 좌표 계산
+                diTargetX := aXPositions[stOrder.stSource.iBay];
+                diTargetY := aYPositions[stOrder.stSource.iLevel];
+                bBusy := TRUE;
+                iStep := 10;
+            END_IF;
+        
+        // ---- Source 위치로 이동 (X축) ----
+        10:
+            iState := 1;
+            sStatusText := 'MOVING TO SOURCE X';
+            
+            diDistX := diTargetX - diEncoderX;
+            
+            // 속도 프로파일: 거리에 따라 감속
+            IF ABS(diDistX) > diDecelDist THEN
+                rCalcSpeed := rHighSpeed;
+            ELSE
+                rCalcSpeed := rLowSpeed;
+            END_IF;
+            
+            IF diDistX > diPosTolerance THEN
+                bMotorX_Fwd := TRUE;
+                bMotorX_Rev := FALSE;
+                rSpeedX := rCalcSpeed;
+            ELSIF diDistX < -diPosTolerance THEN
+                bMotorX_Fwd := FALSE;
+                bMotorX_Rev := TRUE;
+                rSpeedX := rCalcSpeed;
+            ELSE
+                bMotorX_Fwd := FALSE;
+                bMotorX_Rev := FALSE;
+                rSpeedX := 0.0;
+                iStep := 15;
+            END_IF;
+        
+        // ---- Source 위치로 이동 (Y축) ----
+        15:
+            iState := 2;
+            sStatusText := 'MOVING TO SOURCE Y';
+            
+            diDistY := diTargetY - diEncoderY;
+            
+            IF ABS(diDistY) > diDecelDist THEN
+                rCalcSpeed := rHighSpeed;
+            ELSE
+                rCalcSpeed := rLowSpeed;
+            END_IF;
+            
+            IF diDistY > diPosTolerance THEN
+                bMotorY_Up   := TRUE;
+                bMotorY_Down := FALSE;
+                rSpeedY := rCalcSpeed;
+            ELSIF diDistY < -diPosTolerance THEN
+                bMotorY_Up   := FALSE;
+                bMotorY_Down := TRUE;
+                rSpeedY := rCalcSpeed;
+            ELSE
+                bMotorY_Up   := FALSE;
+                bMotorY_Down := FALSE;
+                rSpeedY := 0.0;
+                // 안정 대기
+                tSettleTime(IN := TRUE, PT := C_SETTLE_TIME);
+                IF tSettleTime.Q THEN
+                    tSettleTime(IN := FALSE);
+                    iStep := 20;
+                END_IF;
+            END_IF;
+        
+        // ---- 포크 인출 (적재) ----
+        20:
+            iState := 3;
+            sStatusText := 'FORK EXTENDING';
+            bForkExtend := TRUE;
+            
+            tForkTimeout(IN := TRUE, PT := C_FORK_TIMEOUT);
+            
+            IF bForkExtended THEN
+                bForkExtend := FALSE;
+                tForkTimeout(IN := FALSE);
+                iStep := 25;
+            ELSIF tForkTimeout.Q THEN
+                tForkTimeout(IN := FALSE);
+                bForkExtend := FALSE;
+                bError := TRUE;
+                iErrorCode := 201;
+                sStatusText := 'FORK EXTEND TIMEOUT';
+            END_IF;
+        
+        // ---- 포크 복귀 ----
+        25:
+            sStatusText := 'FORK RETRACTING';
+            bForkRetract := TRUE;
+            
+            tForkTimeout(IN := TRUE, PT := C_FORK_TIMEOUT);
+            
+            IF bForkRetracted THEN
+                bForkRetract := FALSE;
+                tForkTimeout(IN := FALSE);
+                
+                IF bCargoOnFork THEN
+                    // 화물 픽업 성공 → 목적지로
+                    diTargetX := aXPositions[stOrder.stDest.iBay];
+                    diTargetY := aYPositions[stOrder.stDest.iLevel];
+                    iStep := 30;
+                ELSE
+                    bError := TRUE;
+                    iErrorCode := 301;
+                    sStatusText := 'NO CARGO DETECTED';
+                END_IF;
+            ELSIF tForkTimeout.Q THEN
+                tForkTimeout(IN := FALSE);
+                bForkRetract := FALSE;
+                bError := TRUE;
+                iErrorCode := 202;
+                sStatusText := 'FORK RETRACT TIMEOUT';
+            END_IF;
+        
+        // ---- Dest 이동 (X) ----
+        30:
+            iState := 4;
+            sStatusText := 'MOVING TO DEST X';
+            diDistX := diTargetX - diEncoderX;
+            
+            IF ABS(diDistX) > diDecelDist THEN
+                rCalcSpeed := rHighSpeed;
+            ELSE
+                rCalcSpeed := rLowSpeed;
+            END_IF;
+            
+            IF diDistX > diPosTolerance THEN
+                bMotorX_Fwd := TRUE; bMotorX_Rev := FALSE;
+                rSpeedX := rCalcSpeed;
+            ELSIF diDistX < -diPosTolerance THEN
+                bMotorX_Fwd := FALSE; bMotorX_Rev := TRUE;
+                rSpeedX := rCalcSpeed;
+            ELSE
+                bMotorX_Fwd := FALSE; bMotorX_Rev := FALSE;
+                rSpeedX := 0.0;
+                iStep := 35;
+            END_IF;
+        
+        // ---- Dest 이동 (Y) ----
+        35:
+            iState := 5;
+            sStatusText := 'MOVING TO DEST Y';
+            diDistY := diTargetY - diEncoderY;
+            
+            IF ABS(diDistY) > diDecelDist THEN
+                rCalcSpeed := rHighSpeed;
+            ELSE
+                rCalcSpeed := rLowSpeed;
+            END_IF;
+            
+            IF diDistY > diPosTolerance THEN
+                bMotorY_Up := TRUE; bMotorY_Down := FALSE;
+                rSpeedY := rCalcSpeed;
+            ELSIF diDistY < -diPosTolerance THEN
+                bMotorY_Up := FALSE; bMotorY_Down := TRUE;
+                rSpeedY := rCalcSpeed;
+            ELSE
+                bMotorY_Up := FALSE; bMotorY_Down := FALSE;
+                rSpeedY := 0.0;
+                tSettleTime(IN := TRUE, PT := C_SETTLE_TIME);
+                IF tSettleTime.Q THEN
+                    tSettleTime(IN := FALSE);
+                    iStep := 40;
+                END_IF;
+            END_IF;
+        
+        // ---- 포크 인출 (하역) ----
+        40:
+            iState := 6;
+            sStatusText := 'PLACING CARGO';
+            bForkExtend := TRUE;
+            
+            tForkTimeout(IN := TRUE, PT := C_FORK_TIMEOUT);
+            IF bForkExtended THEN
+                bForkExtend := FALSE;
+                tForkTimeout(IN := FALSE);
+                iStep := 45;
+            ELSIF tForkTimeout.Q THEN
+                tForkTimeout(IN := FALSE);
+                bForkExtend := FALSE;
+                bError := TRUE;
+                iErrorCode := 203;
+            END_IF;
+        
+        // ---- 포크 복귀 (완료) ----
+        45:
+            sStatusText := 'FORK RETRACTING FINAL';
+            bForkRetract := TRUE;
+            
+            tForkTimeout(IN := TRUE, PT := C_FORK_TIMEOUT);
+            IF bForkRetracted THEN
+                bForkRetract := FALSE;
+                tForkTimeout(IN := FALSE);
+                stOrder.bComplete := TRUE;
+                diTotalMoves := diTotalMoves + 1;
+                iCompletedOrders := iCompletedOrders + 1;
+                iStep := 0;
+            ELSIF tForkTimeout.Q THEN
+                tForkTimeout(IN := FALSE);
+                bForkRetract := FALSE;
+                bError := TRUE;
+                iErrorCode := 204;
+            END_IF;
+        
+    END_CASE;
+
+END_IF;
+
+END_FUNCTION_BLOCK

@@ -1,0 +1,181 @@
+// =============================================================================
+// 테스트 1: 컨베이어 라인 제어 (자동차 부품 조립 라인)
+// 실무 특성: ARRAY, STRING[n], VAR_TEMP, 다중 변수 선언, ENUM 타입
+// =============================================================================
+
+TYPE "E_ConveyorState"
+    (IDLE := 0,
+     RUNNING := 1,
+     FAULT := 2,
+     MAINTENANCE := 3);
+END_TYPE
+
+TYPE "UDT_MotorData"
+STRUCT
+    bEnable     : BOOL;        // 모터 Enable
+    bRunning    : BOOL;        // 운전 중
+    bFault      : BOOL;        // 고장
+    rSpeed      : REAL;        // 현재 속도 [Hz]
+    rSpeedSet   : REAL;        // 설정 속도 [Hz]
+    diRuntime   : DINT;        // 누적 운전시간 [초]
+    sName       : STRING[32];  // 모터 명칭
+END_STRUCT;
+END_TYPE
+
+TYPE "UDT_SensorZone"
+STRUCT
+    bOccupied   : BOOL;        // 감지 상태
+    bJam        : BOOL;        // 잼 발생
+    iCount      : INT;         // 통과 카운트
+    tLastDetect : TIME;        // 마지막 감지 시각
+END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "FB_ConveyorLine"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    bStartCmd       : BOOL;
+    bStopCmd        : BOOL;
+    bEmergency      : BOOL;     // NC접점
+    rSpeedSetpoint  : REAL := 30.0;   // 기본 속도 30Hz
+    iSelectedRecipe : INT;
+END_VAR
+
+VAR_OUTPUT
+    eState          : INT;       // E_ConveyorState
+    bMotorOn        : BOOL;
+    bAlarm          : BOOL;
+    sAlarmText      : STRING[80];
+    iProductCount   : DINT;
+    rCurrentSpeed   : REAL;
+END_VAR
+
+VAR
+    // 모터 데이터 배열 — 5구간 컨베이어
+    aMotors         : ARRAY[1..5] OF UDT_MotorData;
+    // 센서 존 배열 — 10개 감지 포인트
+    aSensors        : ARRAY[1..10] OF UDT_SensorZone;
+    // 레시피 데이터 — 속도 프로파일
+    aRecipeSpeed    : ARRAY[1..5] OF REAL;
+    
+    iStep           : INT;
+    bRunning        : BOOL;
+    tStartDelay     : TON;
+    tJamTimer       : ARRAY[1..10] OF TON;
+    tFaultDelay     : TON;
+    rAccelRate      : REAL := 5.0;   // 가속률 [Hz/s]
+    
+    // 통계
+    diTotalCount    : DINT;
+    diShiftCount    : DINT;
+    rOEE            : REAL;     // Overall Equipment Effectiveness
+END_VAR
+
+VAR_TEMP
+    i               : INT;
+    rTempSpeed      : REAL;
+    bAnyFault       : BOOL;
+    bAllClear       : BOOL;
+END_VAR
+
+VAR CONSTANT
+    C_MAX_SPEED     : REAL := 60.0;
+    C_MIN_SPEED     : REAL := 5.0;
+    C_JAM_TIME      : TIME := T#3s;
+    C_NUM_ZONES     : INT := 10;
+    C_ACCEL_STEP    : REAL := 0.5;
+END_VAR
+
+BEGIN
+
+// === 비상정지 ===
+IF NOT bEmergency THEN
+    FOR i := 1 TO 5 DO
+        aMotors[i].bEnable := FALSE;
+    END_FOR;
+    bRunning := FALSE;
+    eState   := 2;   // FAULT
+    sAlarmText := 'E-STOP ACTIVATED';
+    bAlarm := TRUE;
+    RETURN;
+END_IF;
+
+// === 속도 클램핑 ===
+rTempSpeed := rSpeedSetpoint;
+IF rTempSpeed > C_MAX_SPEED THEN
+    rTempSpeed := C_MAX_SPEED;
+ELSIF rTempSpeed < C_MIN_SPEED THEN
+    rTempSpeed := C_MIN_SPEED;
+END_IF;
+
+// === 잼 감지 ===
+bAnyFault := FALSE;
+FOR i := 1 TO C_NUM_ZONES DO
+    tJamTimer[i](IN := aSensors[i].bOccupied AND bRunning,
+                  PT := C_JAM_TIME);
+    IF tJamTimer[i].Q THEN
+        aSensors[i].bJam := TRUE;
+        bAnyFault := TRUE;
+    END_IF;
+END_FOR;
+
+// === 고장 처리 ===
+IF bAnyFault THEN
+    FOR i := 1 TO 5 DO
+        aMotors[i].bEnable := FALSE;
+    END_FOR;
+    bRunning := FALSE;
+    eState   := 2;
+    sAlarmText := 'JAM DETECTED - CHECK SENSOR ZONES';
+    bAlarm := TRUE;
+    RETURN;
+END_IF;
+
+// === 운전 제어 ===
+IF bStartCmd AND NOT bRunning THEN
+    tStartDelay(IN := TRUE, PT := T#1s);
+    IF tStartDelay.Q THEN
+        bRunning := TRUE;
+        tStartDelay(IN := FALSE);
+        eState := 1;   // RUNNING
+    END_IF;
+ELSIF bStopCmd THEN
+    bRunning := FALSE;
+    eState := 0;       // IDLE
+    tStartDelay(IN := FALSE);
+END_IF;
+
+// === 모터 구동 ===
+IF bRunning THEN
+    FOR i := 1 TO 5 DO
+        aMotors[i].bEnable := TRUE;
+        
+        // 가감속 처리
+        IF aMotors[i].rSpeed < rTempSpeed THEN
+            aMotors[i].rSpeed := aMotors[i].rSpeed + C_ACCEL_STEP;
+            IF aMotors[i].rSpeed > rTempSpeed THEN
+                aMotors[i].rSpeed := rTempSpeed;
+            END_IF;
+        ELSIF aMotors[i].rSpeed > rTempSpeed THEN
+            aMotors[i].rSpeed := aMotors[i].rSpeed - C_ACCEL_STEP;
+            IF aMotors[i].rSpeed < rTempSpeed THEN
+                aMotors[i].rSpeed := rTempSpeed;
+            END_IF;
+        END_IF;
+        
+        aMotors[i].rSpeedSet := rTempSpeed;
+    END_FOR;
+ELSE
+    FOR i := 1 TO 5 DO
+        aMotors[i].bEnable := FALSE;
+        aMotors[i].rSpeed  := 0.0;
+    END_FOR;
+END_IF;
+
+// === 출력 매핑 ===
+bMotorOn      := bRunning;
+rCurrentSpeed := aMotors[1].rSpeed;
+iProductCount := diTotalCount;
+
+END_FUNCTION_BLOCK
