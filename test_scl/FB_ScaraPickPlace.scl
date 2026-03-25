@@ -1,0 +1,342 @@
+// =============================================================================
+// FB_ScaraPickPlace — SCARA Pick & Place Demo PLC 제어 프로그램
+// Platform: Siemens TIA Portal (S7-1500) / SCL
+// 
+// 기준 문서:
+//   - URDF: INP3.urdf (InP_Abstraction_final_0422)
+//   - Sequence: programs.json → scara_demo_sequence
+//
+// PLC 제어 대상 (URDF joint 기반):
+//   - Slider_17 (PalletBlock_11) : 팔레트 스토퍼 L (prismatic, Y축, 0~0.16m)
+//   - InP_Conveyor_v21           : 컨베이어 모터
+//   - InP_Sensor_11              : 투입부 센서 (X=-0.6525)
+//   - InP_Sensor_21              : 중간부 센서
+//   - InP_Sensor_31              : 배출부 센서 (X=+0.5875)
+//
+// 로봇 영역 (PLC는 핸드셰이크 신호만 처리):
+//   - Rotation_31  : SCARA J1 Shoulder (revolute, ±120°)
+//   - Rotation_36  : SCARA J2 Elbow    (revolute, ±120°)
+//   - Slider_44    : SCARA J3 Z축      (prismatic, ±0.05m)
+//   - Rotation_151 : SCARA J4 손목     (continuous)
+//   - Slider_41/42 : 그리퍼 L/R        (prismatic, 0~0.0135m)
+// =============================================================================
+
+FUNCTION_BLOCK "FB_ScaraPickPlace"
+{ S7_Optimized_Access := 'TRUE' }
+
+VAR_INPUT
+    // ===== 조작 입력 =====
+    bStart          : BOOL;     // 운전 시작 버튼
+    bStop           : BOOL;     // 운전 정지 버튼
+    bReset          : BOOL;     // 리셋 버튼
+    bEmergency      : BOOL;     // 비상정지 (NC접점, TRUE=정상)
+    bModeAuto       : BOOL;     // 자동/수동 모드 (TRUE=자동)
+
+    // ===== 센서 입력 (URDF: InP_Sensor_11, 21, 31) =====
+    bSensor_Entry   : BOOL;     // 투입부 센서 (InP_Sensor_11, URDF X=-0.6525m)
+    bSensor_Middle  : BOOL;     // 중간부 센서 (InP_Sensor_21)
+    bSensor_Exit    : BOOL;     // 배출부 센서 (InP_Sensor_31, URDF X=+0.5875m)
+
+    // ===== 스토퍼 리미트 센서 =====
+    bStopper_L_Open : BOOL;     // 스토퍼L 열림 확인 (Slider_17 = 0.16m 위치)
+    bStopper_L_Close: BOOL;     // 스토퍼L 닫힘 확인 (Slider_17 = 0.0m 위치)
+
+    // ===== 로봇 → PLC 핸드셰이크 입력 =====
+    bRobot_Ready    : BOOL;     // 로봇 원점 대기 (Home 위치)
+    bRobot_PickDone : BOOL;     // 로봇 Pick 완료 (Step 5~9 완료)
+    bRobot_PlaceDone: BOOL;     // 로봇 Place 완료 (Step 10~15 완료)
+    bRobot_Error    : BOOL;     // 로봇 에러/알람
+END_VAR
+
+VAR_OUTPUT
+    // ===== 액추에이터 출력 =====
+    bConveyor_Run   : BOOL;     // 컨베이어 모터 구동 (URDF: InP_Conveyor_v21)
+    bStopper_L_Sol  : BOOL;     // 스토퍼L 솔레노이드 (URDF: Slider_17 → PalletBlock_11)
+                                // TRUE=열림(0.16m), FALSE=닫힘(0.0m)
+
+    // ===== PLC → 로봇 핸드셰이크 출력 =====
+    bWorkReady      : BOOL;     // 워크 준비 완료 (로봇 Pick 가능)
+    bAreaClear      : BOOL;     // 안전 영역 클리어
+    bCycleRequest   : BOOL;     // 사이클 요청 신호
+
+    // ===== 상태 출력 =====
+    bLamp_Run       : BOOL;     // 운전 표시등 (녹색)
+    bLamp_Stop      : BOOL;     // 정지 표시등 (적색)
+    bLamp_Error     : BOOL;     // 이상 표시등 (황색)
+    bBuzzer         : BOOL;     // 부저
+    iCurrentStep    : INT;      // 현재 스텝 번호 (HMI 표시용)
+    iPartCount      : INT;      // 생산 수량 카운트
+    iAlarmCode      : INT;      // 알람 코드
+END_VAR
+
+VAR
+    // ===== 내부 변수 =====
+    iStep           : INT;      // 시퀀스 스텝
+    bRunning        : BOOL;     // 운전 상태 플래그
+    bAlarm          : BOOL;     // 알람 상태
+    bFirstCycle     : BOOL;     // 초회 사이클 플래그
+
+    // ===== 타이머 (URDF 시퀀스의 delay 값 기반) =====
+    tSystemCheck    : TON;      // Step 0: 시스템 초기화 (delay=0.5s)
+    tPartFeed       : TON;      // Step 20: 파트 공급 대기 (delay=0.8s)
+    tStopperClose   : TON;      // Step 30: 스토퍼 닫힘 안정화 (delay=0.3s)
+    tPickTimeout    : TON;      // Step 40: 로봇 Pick 타임아웃 감시
+    tPlaceTimeout   : TON;      // Step 60: 로봇 Place 타임아웃 감시
+    tCycleDelay     : TON;      // Step 80: 사이클간 딜레이
+END_VAR
+
+BEGIN
+
+// =============================================================================
+// [최우선] 비상정지 처리
+// =============================================================================
+IF NOT bEmergency THEN
+    bConveyor_Run  := FALSE;
+    bStopper_L_Sol := FALSE;
+    bWorkReady     := FALSE;
+    bAreaClear     := FALSE;
+    bCycleRequest  := FALSE;
+    bRunning       := FALSE;
+    bAlarm         := TRUE;
+    iAlarmCode     := 99;       // E99: 비상정지
+    iStep          := 0;
+END_IF;
+
+// =============================================================================
+// [최우선] 로봇 에러 처리
+// =============================================================================
+IF bRobot_Error THEN
+    bConveyor_Run  := FALSE;
+    bWorkReady     := FALSE;
+    bCycleRequest  := FALSE;
+    bAlarm         := TRUE;
+    iAlarmCode     := 50;       // E50: 로봇 에러
+    iStep          := 0;
+END_IF;
+
+// =============================================================================
+// 운전 시작/정지 (자기유지)
+// =============================================================================
+IF bStart AND bEmergency AND NOT bRobot_Error AND bModeAuto THEN
+    bRunning := TRUE;
+    bAlarm   := FALSE;
+    iAlarmCode := 0;
+END_IF;
+
+IF bStop THEN
+    bRunning := FALSE;
+END_IF;
+
+// 리셋
+IF bReset THEN
+    bAlarm     := FALSE;
+    iAlarmCode := 0;
+    iStep      := 0;
+END_IF;
+
+// =============================================================================
+// 메인 시퀀스 제어
+// =============================================================================
+// 시퀀스 매핑 (programs.json → PLC Step):
+//
+//   programs.json Step 1  (system_check)    → PLC Step 0  (시스템 초기화)
+//   programs.json Step 2  (Open Pallet)     → PLC Step 10 (스토퍼 열림)
+//   programs.json Step 3  (Part Feed Wait)  → PLC Step 20 (파트 공급 대기)
+//   programs.json Step 4  (Close Pallet)    → PLC Step 30 (스토퍼 닫힘)
+//   programs.json Step 5~9  (Robot Pick)    → PLC Step 40 (로봇 Pick 대기)
+//   programs.json Step 10~12 (Robot Place)  → PLC Step 60 (로봇 Place 대기)
+//   programs.json Step 13~15 (Robot Home)   → PLC Step 70 (로봇 복귀 대기)
+//   사이클 완료                              → PLC Step 80 (완료 처리)
+
+IF bRunning AND NOT bAlarm THEN
+    CASE iStep OF
+
+        // =================================================================
+        // Step 0: 시스템 초기화 (programs.json Step 1: system_check)
+        // -----------------------------------------------------------------
+        // URDF 참조: 원점 상태 확인
+        //   - Slider_17 = 0.0 (스토퍼 닫힘 위치)
+        //   - 로봇 Home 위치 (Rotation_31=0, Rotation_36=0)
+        // programs.json delay: 0.5s
+        // =================================================================
+        0:
+            bConveyor_Run  := FALSE;
+            bStopper_L_Sol := FALSE;    // Slider_17 → 0.0 (닫힘)
+            bWorkReady     := FALSE;
+            bCycleRequest  := FALSE;
+
+            tSystemCheck(IN := TRUE, PT := T#500ms);   // delay=0.5s
+
+            IF tSystemCheck.Q THEN
+                // 초기 조건 확인: 스토퍼 닫힘 + 로봇 원점
+                IF bStopper_L_Close AND bRobot_Ready THEN
+                    tSystemCheck(IN := FALSE);
+                    iStep := 10;
+                ELSE
+                    iAlarmCode := 10;   // E10: 초기 조건 미충족
+                    bAlarm := TRUE;
+                END_IF;
+            END_IF;
+
+        // =================================================================
+        // Step 10: 스토퍼 열림 (programs.json Step 2: Open Pallet Stop L)
+        // -----------------------------------------------------------------
+        // URDF 참조: Slider_17 (prismatic)
+        //   - parent: PalletBlock_body_11
+        //   - child:  PalletBlock_11
+        //   - axis:   (0, -1, 0) → Y축 음의 방향 이동
+        //   - limit:  0.0 ~ 0.16m (160mm 스트로크)
+        //   - 열림 = 0.16m, 닫힘 = 0.0m
+        // programs.json: joint=Slider_17, value=0.16, delay=0.5s
+        // =================================================================
+        10:
+            bConveyor_Run  := TRUE;     // 컨베이어 가동 (워크 이송)
+            bStopper_L_Sol := TRUE;     // Slider_17 → 0.16m (스토퍼 열림)
+
+            IF bStopper_L_Open THEN     // 스토퍼 열림 리미트 확인
+                iStep := 20;
+            END_IF;
+
+        // =================================================================
+        // Step 20: 파트 공급 대기 (programs.json Step 3: Part Feed Wait)
+        // -----------------------------------------------------------------
+        // URDF 참조: InP_Sensor_21 (중간부 센서)
+        //   - 위치: 컨베이어 중간 (로봇 Pick 영역)
+        //   - 팔레트가 센서 위치까지 이송되면 감지
+        // programs.json: action=wait, delay=0.8s
+        // =================================================================
+        20:
+            bConveyor_Run  := TRUE;     // 컨베이어 계속 가동
+
+            tPartFeed(IN := TRUE, PT := T#800ms);      // delay=0.8s
+
+            // 센서 감지 또는 타이머 완료
+            IF bSensor_Middle AND tPartFeed.Q THEN
+                tPartFeed(IN := FALSE);
+                iStep := 30;
+            END_IF;
+
+        // =================================================================
+        // Step 30: 스토퍼 닫힘 (programs.json Step 4: Close Pallet Stop L)
+        // -----------------------------------------------------------------
+        // URDF 참조: Slider_17 (prismatic)
+        //   - 닫힘 = 0.0m 위치로 복귀
+        //   - 팔레트를 Pick 위치에 고정
+        // programs.json: joint=Slider_17, value=0.0, delay=0.3s
+        // =================================================================
+        30:
+            bConveyor_Run  := FALSE;    // 컨베이어 정지 (워크 고정)
+            bStopper_L_Sol := FALSE;    // Slider_17 → 0.0m (스토퍼 닫힘)
+
+            tStopperClose(IN := TRUE, PT := T#300ms);   // delay=0.3s
+
+            IF bStopper_L_Close AND tStopperClose.Q THEN
+                tStopperClose(IN := FALSE);
+                iStep := 40;
+            END_IF;
+
+        // =================================================================
+        // Step 40: 로봇 Pick 사이클 요청
+        // (programs.json Step 5~9: Shoulder→Elbow→Z Down→Grip→Z Up)
+        // -----------------------------------------------------------------
+        // PLC는 핸드셰이크 신호만 처리
+        // 로봇이 실행하는 동작:
+        //   Step 5: Rotation_31 → 0.5rad  (Shoulder 회전, URDF limit ±2.094rad)
+        //   Step 6: Rotation_36 → -1.0rad (Elbow 회전, URDF limit ±2.094rad)
+        //   Step 7: Slider_44  → -0.05m   (Z축 하강, URDF limit ±0.05m)
+        //   Step 8: Slider_41  → 0.0m     (그리퍼L 닫힘, URDF limit 0~0.0135m)
+        //           Slider_42  → 0.0m     (그리퍼R 닫힘)
+        //   Step 9: Slider_44  → 0.05m    (Z축 상승)
+        // =================================================================
+        40:
+            bAreaClear    := TRUE;      // 로봇 진입 영역 안전 확인
+            bWorkReady    := TRUE;      // "워크 준비 완료" → 로봇에게 Pick 요청
+            bCycleRequest := TRUE;
+
+            // 타임아웃 감시 (정상이면 로봇이 ~2.5초 내 Pick 완료)
+            tPickTimeout(IN := TRUE, PT := T#10s);
+
+            IF bRobot_PickDone THEN     // 로봇에서 "Pick 완료" 신호 수신
+                tPickTimeout(IN := FALSE);
+                bWorkReady := FALSE;
+                iStep := 60;
+            ELSIF tPickTimeout.Q THEN   // 10초 타임아웃
+                tPickTimeout(IN := FALSE);
+                iAlarmCode := 40;       // E40: 로봇 Pick 타임아웃
+                bAlarm := TRUE;
+            END_IF;
+
+        // =================================================================
+        // Step 60: 로봇 Place 사이클 대기
+        // (programs.json Step 10~12: Rotate to Place → Z Down → Open Gripper)
+        // -----------------------------------------------------------------
+        // 로봇이 실행하는 동작:
+        //   Step 10: Rotation_31 → -0.5rad  (Place 위치로 회전)
+        //   Step 11: Slider_44  → -0.05m    (Z축 하강)
+        //   Step 12: Slider_41  → 0.0135m   (그리퍼L 열림, URDF upper limit)
+        //            Slider_42  → 0.0135m   (그리퍼R 열림)
+        // =================================================================
+        60:
+            bAreaClear := TRUE;
+
+            tPlaceTimeout(IN := TRUE, PT := T#10s);
+
+            IF bRobot_PlaceDone THEN    // 로봇에서 "Place 완료" 신호 수신
+                tPlaceTimeout(IN := FALSE);
+                bCycleRequest := FALSE;
+                iStep := 70;
+            ELSIF tPlaceTimeout.Q THEN
+                tPlaceTimeout(IN := FALSE);
+                iAlarmCode := 60;       // E60: 로봇 Place 타임아웃
+                bAlarm := TRUE;
+            END_IF;
+
+        // =================================================================
+        // Step 70: 로봇 홈 복귀 대기
+        // (programs.json Step 13~15: Home Z → Home Shoulder → Home Elbow)
+        // -----------------------------------------------------------------
+        // 로봇이 실행하는 동작:
+        //   Step 13: Slider_44   → 0.0    (Z축 원점)
+        //   Step 14: Rotation_31 → 0.0    (Shoulder 원점)
+        //   Step 15: Rotation_36 → 0.0    (Elbow 원점)
+        // =================================================================
+        70:
+            bAreaClear := FALSE;        // 로봇 원점 복귀 중, 다음 워크 대기
+
+            IF bRobot_Ready THEN        // 로봇 홈 위치 도착
+                iPartCount := iPartCount + 1;   // 생산 카운트 +1
+                iStep := 80;
+            END_IF;
+
+        // =================================================================
+        // Step 80: 사이클 완료 → 다음 사이클 준비
+        // =================================================================
+        80:
+            tCycleDelay(IN := TRUE, PT := T#500ms);
+
+            IF tCycleDelay.Q THEN
+                tCycleDelay(IN := FALSE);
+                iStep := 10;           // Step 10으로 복귀 → 다음 워크 이송
+            END_IF;
+
+    END_CASE;
+
+ELSE
+    // 운전 중이 아닐 때
+    bConveyor_Run  := FALSE;
+    bStopper_L_Sol := FALSE;
+    bWorkReady     := FALSE;
+    bAreaClear     := FALSE;
+    bCycleRequest  := FALSE;
+END_IF;
+
+// =============================================================================
+// 상태 출력 처리
+// =============================================================================
+iCurrentStep := iStep;
+bLamp_Run    := bRunning AND NOT bAlarm;
+bLamp_Stop   := NOT bRunning;
+bLamp_Error  := bAlarm;
+bBuzzer      := bAlarm;
+
+END_FUNCTION_BLOCK
