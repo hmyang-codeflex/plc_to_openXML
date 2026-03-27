@@ -189,6 +189,20 @@ ABBREVIATION_MAP = {
 }
 
 
+def _find_first_by_localname(parent, local_name):
+    """네임스페이스와 무관하게 첫 번째 하위 요소 탐색"""
+    for child in parent.iter():
+        if etree.QName(child.tag).localname == local_name:
+            return child
+    return None
+
+
+def _findall_desc_by_localname(parent, local_name):
+    """네임스페이스와 무관하게 모든 하위 요소 탐색"""
+    return [elem for elem in parent.iter()
+            if etree.QName(elem.tag).localname == local_name]
+
+
 def extract_type(type_elem):
     """<type> 요소에서 타입명 추출"""
     for child in type_elem:
@@ -196,9 +210,10 @@ def extract_type(type_elem):
         if tag == 'derived':
             return child.get('name', 'UNKNOWN')
         if tag == 'array':
-            base = extract_type(child.find('plc:baseType', NS)) if child.find('plc:baseType', NS) is not None else 'UNKNOWN'
+            base_type_elem = _find_first_by_localname(child, 'baseType')
+            base = extract_type(base_type_elem) if base_type_elem is not None else 'UNKNOWN'
             dims = []
-            for dim in child.findall('plc:dimension', NS):
+            for dim in _findall_desc_by_localname(child, 'dimension'):
                 dims.append(f"{dim.get('lower','0')}..{dim.get('upper','?')}")
             return f"ARRAY[{','.join(dims)}] OF {base}"
         if tag == 'string':
@@ -232,7 +247,8 @@ def _extract_variables_from_root(root, filename):
         'pous': []
     }
 
-    for pou in root.findall('.//plc:pou', NS):
+    # 네임스페이스/벤더 확장과 무관하게 POU 탐색 (tc6_0200, tc6_0201, addData 내부 포함)
+    for pou in _findall_desc_by_localname(root, 'pou'):
         pou_info = {
             'name': pou.get('name', ''),
             'type': pou.get('pouType', ''),
@@ -244,29 +260,32 @@ def _extract_variables_from_root(root, filename):
             }
         }
 
-        var_sections = [
-            ('inputs',  './/plc:inputVars/plc:variable'),
-            ('outputs', './/plc:outputVars/plc:variable'),
-            ('inouts',  './/plc:inOutVars/plc:variable'),
-            ('locals',  './/plc:localVars/plc:variable'),
+        section_tags = [
+            ('inputs', 'inputVars'),
+            ('outputs', 'outputVars'),
+            ('inouts', 'inOutVars'),
+            ('locals', 'localVars'),
         ]
 
-        interface = pou.find('plc:interface', NS)
+        interface = _find_first_by_localname(pou, 'interface')
         if interface is None:
             continue
 
-        for section_name, xpath in var_sections:
-            for var_elem in interface.findall(xpath, NS):
+        for section_name, section_tag in section_tags:
+            section_elem = _find_first_by_localname(interface, section_tag)
+            if section_elem is None:
+                continue
+            for var_elem in _findall_desc_by_localname(section_elem, 'variable'):
                 var_name = var_elem.get('name', '')
-                type_elem = var_elem.find('plc:type', NS)
+                type_elem = _find_first_by_localname(var_elem, 'type')
                 var_type = extract_type(type_elem) if type_elem is not None else 'UNKNOWN'
 
                 # 초기값
-                init_elem = var_elem.find('.//plc:simpleValue', NS)
+                init_elem = _find_first_by_localname(var_elem, 'simpleValue')
                 init_val = init_elem.get('value') if init_elem is not None else None
 
                 # 주석/문서
-                doc_elem = var_elem.find('.//xhtml:p', NS)
+                doc_elem = _find_first_by_localname(var_elem, 'p')
                 doc = doc_elem.text if doc_elem is not None else None
 
                 pou_info['variables'][section_name].append({
